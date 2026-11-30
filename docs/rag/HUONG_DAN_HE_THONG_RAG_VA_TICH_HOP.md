@@ -4,6 +4,7 @@
 > 1. **Hệ thống hoạt động như thế nào** bằng ví dụ đời thường dễ hình dung.
 > 2. **Chúng ta đã làm chính xác những gì** khi tích hợp module `pfm_rag` vào ứng dụng thực tế `budgetbot-aws` (Backend FastAPI, PostgreSQL/SQLite, NLP, LangChain và giao diện React).
 > 3. **Giải thích chi tiết 4 Nhóm tính năng (4 Buckets) & toàn bộ 15 ADR** theo phong cách trực quan, dễ học để trình bày và bảo vệ khóa luận.
+> 4. **Hướng dẫn chạy demo đầy đủ cả Backend + Frontend** từng bước từ cài đặt đến kịch bản thuyết trình trực tiếp.
 
 ---
 
@@ -16,7 +17,7 @@
    - [Bucket 2 — Hiểu câu hỏi, Tính toán đúng, So sánh & Tìm bất thường (ADR 0005, 0002, 0008, 0009)](#bucket-2--hiểu-câu-hỏi-tính-toán-đúng-so-sánh--tìm-bất-thường)
    - [Bucket 3 — Chống AI bịa số, Minh bạch bằng chứng, Bảo mật & Đánh giá (ADR 0003, 0010, 0007, 0011)](#bucket-3--chống-ai-bịa-số-minh-bạch-bằng-chứng-bảo-mật--đánh-giá)
    - [Bucket 4 — Đóng gói gọn gàng & Dễ thay thế công nghệ (ADR 0014, 0006, 0012)](#bucket-4--đóng-gói-gọn-gàng--dễ-thay-thế-công-nghệ)
-4. [Phần 4 — Tóm Tắt Vận Hành & Kiểm Thử Trong `budgetbot-aws`](#phần-4--tóm-tắt-vận-hành--kiểm-thử-trong-budgetbot-aws)
+4. [Phần 4 — Hướng Dẫn Chạy Demo Đầy Đủ (Backend + Frontend) & Kiểm Thử](#phần-4--hướng-dẫn-chạy-demo-đầy-đủ-backend--frontend--kiểm-thử)
 
 ---
 
@@ -345,28 +346,153 @@ Hãy theo dõi câu chuyện nhỏ của bạn **An** khi tải lên 4 dòng gia
 
 ---
 
-## Phần 4 — Tóm Tắt Vận Hành & Kiểm Thử Trong `budgetbot-aws`
+## Phần 4 — Hướng Dẫn Chạy Demo Đầy Đủ (Backend + Frontend) & Kiểm Thử
 
-### 4.1 Cấu hình nhanh trong `.env` (xem mẫu [.env.example](../../.env.example))
+Để chạy demo trọn vẹn giao diện Web (React) kết nối với Backend (FastAPI + NLP + RAG + ChromaDB), bạn cần mở **2 cửa sổ terminal song song** (1 cửa sổ chạy Backend, 1 cửa sổ chạy Frontend).
 
-| Nhóm cấu hình | Biến môi trường chính | Ý nghĩa |
-| :--- | :--- | :--- |
-| **Bật/Tắt & Lưu trữ RAG** | `RAG_ENABLED=true`<br>`RAG_CHROMA_DIR=./_data/chromadb`<br>`RAG_ALLOW_MOCK=true` | Bật module RAG, nơi lưu vector ChromaDB bền vững, và cho phép/cấm rơi về Mock khi thiếu LLM. |
-| **LLM qua LangChain** | `PFM_RAG_LLM_PROVIDER=langchain`<br>`PFM_RAG_LLM_BASE_URL=...`<br>`PFM_RAG_LLM_MODEL=` | Hỗ trợ `langchain` (Unsloth Studio / OpenAI-compatible), `gemini`, `ollama`. Để trống `MODEL` để tự nhận model đang chạy trên Unsloth Studio. |
-| **Embedding** | `PFM_RAG_EMBEDDING_BASE_URL=...`<br>`PFM_RAG_EMBEDDING_PROVIDER=`<br>`PFM_RAG_EMBEDDING_DEVICE=cpu` | Dùng server embedding riêng, OpenAI, hoặc đặt `PFM_RAG_EMBEDDING_PROVIDER=local` để chạy `vietnamese-bi-encoder` hoàn toàn offline. |
+### 4.1 Yêu cầu chuẩn bị trên máy
+* **Python 3.10+** (khuyến nghị Python 3.12).
+* **Node.js 18+** (đi kèm `npm`) để chạy giao diện React/Vite.
+* *(Tùy chọn)* **Docker Desktop** nếu muốn chạy cơ sở dữ liệu **PostgreSQL 15**; nếu không có Docker, bạn có thể đổi sang **SQLite** chỉ bằng 1 dòng trong `.env`.
 
-### 4.2 Các lệnh chạy kiểm thử & đánh giá
+---
+
+### 4.2 Bước 1 — Cấu hình môi trường (`.env`)
+
+Từ thư mục gốc `budgetbot-aws`, tạo file `.env` từ file mẫu [.env.example](../../.env.example):
 
 ```powershell
-# Chạy toàn bộ kiểm thử tích hợp RAG + FastAPI + UserStore
-pytest tests/test_rag_integration.py -v
+cd D:\GradThesis\budgetbot-aws
+Copy-Item .env.example .env
+```
+
+Mở file `.env` và chọn cấu hình phù hợp:
+
+#### A. Chọn Cơ sở dữ liệu (Database)
+* **Cách 1 — Chạy nhanh không cần Docker (SQLite):**
+  ```env
+  USERSTORE_BACKEND=sqlite
+  USERSTORE_SQLITE_PATH=./_data/transactions.db
+  ```
+* **Cách 2 — Chạy chuẩn PostgreSQL 15 bằng Docker:**
+  ```env
+  USERSTORE_BACKEND=postgres
+  USERSTORE_POSTGRES_URL=postgresql://postgres:postgres@localhost:5432/budgetbot
+  ```
+  Sau đó khởi động PostgreSQL (tự chạy migration tạo bảng & tài khoản mẫu `demo` / `password123`):
+  ```powershell
+  docker compose up -d
+  ```
+
+#### B. Chọn Bộ phân loại NLP (`AI_BACKEND`)
+* `AI_BACKEND=nlp_ml`: Dùng mô hình NLP đã huấn luyện (`TF-IDF + Linear SVC`) — **khuyên dùng khi demo khóa luận**.
+* `AI_BACKEND=local`: Dùng bộ luật từ khóa nhẹ nếu muốn test nhanh.
+
+#### C. Chọn Nhà cung cấp AI cho RAG (LLM & Embedding)
+
+| Chế độ demo | Cấu hình trong `.env` | Khi nào nên dùng |
+| :--- | :--- | :--- |
+| **1. Unsloth Studio / Server LAN (OpenAI-compatible)** | `RAG_ENABLED=true`<br>`PFM_RAG_LLM_PROVIDER=langchain`<br>`PFM_RAG_LLM_BASE_URL=http://<ip>:<port>/v1`<br>`PFM_RAG_LLM_MODEL=` *(để trống để tự nhận model đang chạy)*<br>`PFM_RAG_EMBEDDING_BASE_URL=http://<ip>:<port>/v1` | Demo chạy mô hình nội bộ không tốn phí API, không phụ thuộc Internet ngoài. |
+| **2. OpenAI Cloud** | `RAG_ENABLED=true`<br>`PFM_RAG_LLM_PROVIDER=langchain`<br>`OPENAI_API_KEY=sk-...` | Demo trực tuyến mượt, câu trả lời tiếng Việt tự nhiên nhất (`gpt-4o-mini` + `text-embedding-3-small`). |
+| **3. Google Gemini** | `RAG_ENABLED=true`<br>`PFM_RAG_LLM_PROVIDER=gemini`<br>`GEMINI_API_KEY=...`<br>`PFM_RAG_EMBEDDING_PROVIDER=local` | Dùng Gemini miễn phí/rẻ kèm embedding tiếng Việt offline (`vietnamese-bi-encoder`). |
+| **4. Ollama (chạy Local)** | `RAG_ENABLED=true`<br>`PFM_RAG_LLM_PROVIDER=ollama`<br>`OLLAMA_BASE_URL=http://localhost:11434`<br>`PFM_RAG_LLM_MODEL=qwen2.5:7b`<br>`PFM_RAG_EMBEDDING_PROVIDER=local` | Chạy 100% offline trên máy cá nhân có GPU/RAM đủ mạnh. |
+| **5. Chế độ Mock (không cần API key)** | `RAG_ENABLED=true`<br>`RAG_ALLOW_MOCK=true`<br>*(để trống các khóa API/Base URL)* | Kiểm tra nhanh luồng UI, bảng số liệu SQL & bằng chứng giao dịch mà không cần mạng. |
+
+*(Lưu ý: Khi dùng Gemini/Ollama hoặc Local Embedding lần đầu, cài thêm gói tùy chọn nếu chưa có: `pip install langchain-google-genai`, `pip install langchain-ollama`, hoặc `pip install sentence-transformers`.)*
+
+---
+
+### 4.3 Bước 2 — Khởi chạy Backend (Terminal 1)
+
+```powershell
+cd D:\GradThesis\budgetbot-aws
+
+# Tạo môi trường ảo (chỉ cần làm 1 lần đầu)
+python -m venv .venv
+
+# Kích hoạt .venv và cài thư viện (pfm_rag đã nằm sẵn trong repo)
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# Khởi động FastAPI server ở cổng 8000
+uvicorn src.app:app --reload --host 0.0.0.0 --port 8000
+```
+
+Kiểm tra nhanh Backend đã sẵn sàng chưa bằng cách mở trình duyệt:
+* **Health Check:** `http://localhost:8000/health` → kiểm tra trường `"rag": { "enabled": true, "llm_mode": "live" | "mock", ... }`.
+* **Swagger API Docs (test trực tiếp các API):** `http://localhost:8000/docs`.
+
+---
+
+### 4.4 Bước 3 — Khởi chạy Frontend React (Terminal 2)
+
+Mở một cửa sổ PowerShell mới:
+
+```powershell
+cd D:\GradThesis\budgetbot-aws\frontend-react
+
+# Tạo file .env trỏ về Backend (mặc định VITE_API_BASE=http://localhost:8000)
+Copy-Item .env.example .env
+
+# Cài gói JavaScript (chỉ cần làm 1 lần đầu)
+npm install
+
+# Khởi động giao diện Web (Vite Dev Server ở cổng 5173)
+npm run dev
+```
+
+Sau khi chạy xong, mở trình duyệt tại **`http://localhost:5173`**.
+
+---
+
+### 4.5 Bước 4 — Kịch bản Demo trực tiếp End-to-End (5 phút trước hội đồng)
+
+1. **Đăng nhập / Đăng ký:**
+   * Nếu chạy **PostgreSQL (`docker compose up -d`)**, có sẵn tài khoản mẫu: username **`demo`**, mật khẩu **`password123`** (đã cài sẵn 3 hạn mức ngân sách mẫu cho `Food`, `Transport`, `Entertainment`).
+   * Nếu chạy **SQLite**, bấm **Đăng ký (Register)** để tạo tài khoản mới trong 5 giây.
+2. **Nạp sao kê & Minh họa Smart Input (NLP + HITL):**
+   * Bấm tải file sao kê mẫu [bank_statement_q2_2026.csv](../../sample_data/bank_statement_q2_2026.csv) (hoặc [test_manual_review.csv](../../sample_data/test_manual_review.csv) để hiện Modal duyệt tay cho các giao dịch độ tin cậy thấp).
+   * Giao dịch được NLP tự phân loại 10 danh mục, lưu vào SQL và đồng bộ gia tăng vào ChromaDB.
+3. **Xem Dashboard & Hạn mức (`Overview` & `Limits`):**
+   * Quan sát biểu đồ thu/chi và thiết lập/chỉnh sửa hạn mức ngân sách (ví dụ đặt `Food = 3.000.000 VNĐ`).
+4. **Trò chuyện với trợ lý RAG trên trang `Chat` (4 câu hỏi ghi điểm):**
+   * **Hỏi đơn kỳ + từ lóng tiếng Việt:** *"Tháng 05/2026 tôi ăn uống và cf hết bao nhiêu?"*
+     → Chỉ vào huy hiệu **Đã xác thực SQL** (`Faithfulness: 100%`) và bấm xổ bảng **"Dữ liệu tham khảo"** để thấy từng giao dịch gốc làm bằng chứng.
+   * **Hỏi so sánh đa kỳ:** *"So sánh chi tiêu tháng 05/2026 với tháng 04/2026, tôi tiêu tăng hay giảm bao nhiêu phần trăm?"*
+     → Cho thấy chênh lệch tiền và `%` tính toán chính xác tuyệt đối từ SQL.
+   * **Minh họa cập nhật tức thì (ADR 0004 & 0015):** Thử gõ trực tiếp ở chế độ nhập giao dịch (*"Ăn bún bò 60k ngày 2026-05-28"*) hoặc sửa danh mục 1 giao dịch trong trang **Transactions**, rồi quay lại **Chat** hỏi lại câu ăn uống tháng 5 → tổng tiền tăng đúng `60.000 VNĐ` ngay lập tức!
+   * **Phát hiện bất thường & Tư vấn (`Chat` & `Coach`):** Hỏi *"Tháng 05/2026 có khoản chi nào bất thường không?"* và chuyển sang trang **Coach** để xem khuyến nghị tiết kiệm + gợi ý hạn mức.
+
+---
+
+### 4.6 Khắc phục nhanh các lỗi thường gặp khi chạy Demo
+
+| Triệu chứng | Nguyên nhân & Cách xử lý nhanh |
+| :--- | :--- |
+| Frontend báo lỗi kết nối API / không đăng nhập được | Kiểm tra Terminal 1 xem Backend đã chạy ở `http://localhost:8000` chưa và file `frontend-react/.env` có đúng `VITE_API_BASE=http://localhost:8000` chưa. |
+| Backend báo lỗi kết nối PostgreSQL (`connection refused`) | Chưa bật Docker Postgres (`docker compose up -d`), hoặc đổi nhanh `USERSTORE_BACKEND=sqlite` trong `.env` để chạy không cần Docker. |
+| Chatbot trả lời câu mẫu cố định (không giống AI thật) | Kiểm tra `http://localhost:8000/health`: nếu `"llm_mode": "mock"`, hãy điền `PFM_RAG_LLM_BASE_URL` / `OPENAI_API_KEY` / `GEMINI_API_KEY` trong `.env` rồi khởi động lại Backend. |
+| Cổng `8000` hoặc `5173` bị chiếm | Đổi cổng Backend `--port 8001` (và cập nhật `VITE_API_BASE=http://localhost:8001`), hoặc tắt tiến trình cũ đang chạy. |
+
+---
+
+### 4.7 Các lệnh chạy kiểm thử & đánh giá định lượng
+
+```powershell
+cd D:\GradThesis\budgetbot-aws
+
+# Chạy toàn bộ test suite (NLP + CRUD + Auth + pfm_rag + RAG integration)
+.\.venv\Scripts\pytest.exe -v tests/
+
+# Chỉ chạy riêng kiểm thử tích hợp RAG + FastAPI + UserStore
+.\.venv\Scripts\pytest.exe -v tests/test_rag_integration.py
 
 # Chạy benchmark đánh giá 20 câu hỏi trên 10 danh mục (chế độ Mock nhanh)
-python eval_rag.py --mock
+.\.venv\Scripts\python.exe eval_rag.py --mock
 
 # Chạy benchmark với LLM thật (theo .env) và xuất bảng Markdown + LaTeX cho báo cáo khóa luận
-python eval_rag.py --markdown rag_eval_report.md --latex rag_eval_table.tex
+.\.venv\Scripts\python.exe eval_rag.py --markdown rag_eval_report.md --latex rag_eval_table.tex
 
 # Tùy chọn chấm điểm bằng RAGAS LLM-as-judge
-python eval_rag.py --ragas
+.\.venv\Scripts\python.exe eval_rag.py --ragas
 ```
