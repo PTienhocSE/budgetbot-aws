@@ -1,0 +1,162 @@
+[
+  {
+    "id": "q01",
+    "question": "Tháng 05/2026 tôi đã chi bao nhiêu tiền cho ăn uống?",
+    "expected_period": "2026-05",
+    "expected_category": "Food",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi 2.850.000 VNĐ cho danh mục Food.",
+    "ground_truth_metric": 2850000.0
+  },
+  {
+    "id": "q02",
+    "question": "Tổng chi tiêu trong tháng 05/2026 của tôi là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Tổng chi tiêu trong tháng 05/2026 của bạn là 11.510.000 VNĐ.",
+    "ground_truth_metric": 11510000.0
+  },
+  {
+    "id": "q03",
+    "question": "Tháng 05/2026 tôi tiết kiệm được bao nhiêu tiền?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Trong tháng 05/2026, tổng thu nhập là 22.000.000 VNĐ, tổng chi tiêu là 11.510.000 VNĐ và tiết kiệm ròng là 10.490.000 VNĐ.",
+    "ground_truth_metric": 10490000.0
+  },
+  {
+    "id": "q04",
+    "question": "Tổng thu nhập tháng 05/2026 của tôi là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": "Income",
+    "ground_truth_answer": "Tổng thu nhập tháng 05/2026 của bạn là 22.000.000 VNĐ.",
+    "ground_truth_metric": 22000000.0
+  },
+  {
+    "id": "q05",
+    "question": "Tháng 05/2026 tôi đi Grab và đổ xăng hết bao nhiêu tiền?",
+    "expected_period": "2026-05",
+    "expected_category": "Transport",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi 950.000 VNĐ cho danh mục Transport.",
+    "ground_truth_metric": 950000.0
+  },
+  {
+    "id": "q06",
+    "question": "Tháng 05/2026 tôi mua sắm Shopee và Uniqlo hết bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": "Shopping",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi 1.500.000 VNĐ cho danh mục Shopping.",
+    "ground_truth_metric": 1500000.0
+  },
+  {
+    "id": "q07",
+    "question": "Tiền điện nước và internet tháng 05/2026 của tôi là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": "Utilities",
+    "ground_truth_answer": "Trong tháng 05/2026, chi phí danh mục Utilities là 600.000 VNĐ.",
+    "ground_truth_metric": 600000.0
+  },
+  {
+    "id": "q08",
+    "question": "Tháng 05/2026 tôi chi bao nhiêu cho giải trí xem phim?",
+    "expected_period": "2026-05",
+    "expected_category": "Entertainment",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi 450.000 VNĐ cho danh mục Entertainment.",
+    "ground_truth_metric": 450000.0
+  },
+  {
+    "id": "q09",
+    "question": "Tháng 05/2026 tôi chi bao nhiêu tiền y tế và mua thuốc?",
+    "expected_period": "2026-05",
+    "expected_category": "Health",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi 400.000 VNĐ cho danh mục Health.",
+    "ground_truth_metric": 400000.0
+  },
+  {
+    "id": "q10",
+    "question": "Tháng 05/2026 chi phí gia hạn Netflix và Spotify là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": "Subscriptions",
+    "ground_truth_answer": "Trong tháng 05/2026, chi phí Subscriptions là 260.000 VNĐ.",
+    "ground_truth_metric": 260000.0
+  },
+  {
+    "id": "q11",
+    "question": "Tiền chuyển khoản tiền nhà tháng 05/2026 của tôi là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": "Transfer",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi 3.500.000 VNĐ cho danh mục Transfer.",
+    "ground_truth_metric": 3500000.0
+  },
+  {
+    "id": "q12",
+    "question": "Chi tiêu cho danh mục khác trong tháng 05/2026 là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": "Other",
+    "ground_truth_answer": "Trong tháng 05/2026, danh mục Other ghi nhận 1.000.000 VNĐ.",
+    "ground_truth_metric": 1000000.0
+  },
+  {
+    "id": "q13",
+    "question": "So sánh tổng chi tiêu tháng 05/2026 với tháng 04/2026, tăng hay giảm bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Chi tiêu tháng 05/2026 (11.510.000 VNĐ) tăng 1.750.000 VNĐ (tăng 17.93%) so với tháng 04/2026 (9.760.000 VNĐ).",
+    "ground_truth_metric": 1750000.0
+  },
+  {
+    "id": "q14",
+    "question": "Chi tiêu ăn uống tháng 05/2026 tăng hay giảm so với tháng 04/2026?",
+    "expected_period": "2026-05",
+    "expected_category": "Food",
+    "ground_truth_answer": "Chi tiêu Food tháng 05/2026 (2.850.000 VNĐ) giảm 750.000 VNĐ so với tháng 04/2026 (3.600.000 VNĐ).",
+    "ground_truth_metric": -750000.0
+  },
+  {
+    "id": "q15",
+    "question": "Có khoản chi tiêu nào bất thường trong tháng 05/2026 không?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Khoản chi bất thường nổi bật trong tháng 05/2026 là 850.000 VNĐ tại Nhà hàng Hải sản Bé Mặn trong nhóm Food.",
+    "ground_truth_metric": 850000.0
+  },
+  {
+    "id": "q16",
+    "question": "Tổng số lượng giao dịch chi tiêu trong tháng 05/2026 là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Trong tháng 05/2026 có tổng cộng 20 giao dịch chi tiêu.",
+    "ground_truth_metric": 20.0
+  },
+  {
+    "id": "q17",
+    "question": "2 tháng gần nhất tôi đã chi tiêu tổng cộng bao nhiêu tiền?",
+    "expected_period": "LAST-2M",
+    "expected_category": null,
+    "ground_truth_answer": "Tổng chi tiêu 2 tháng gần nhất (04/2026 - 05/2026) là 21.270.000 VNĐ.",
+    "ground_truth_metric": 21270000.0
+  },
+  {
+    "id": "q18",
+    "question": "Trong 2 tháng gần nhất tôi chi bao nhiêu tiền cho ăn uống?",
+    "expected_period": "LAST-2M",
+    "expected_category": "Food",
+    "ground_truth_answer": "Tổng chi tiêu Food trong 2 tháng gần nhất là 6.450.000 VNĐ.",
+    "ground_truth_metric": 6450000.0
+  },
+  {
+    "id": "q19",
+    "question": "Tháng 05/2026 tôi đi grab và ăn uống hết tổng cộng bao nhiêu tiền?",
+    "expected_period": "2026-05",
+    "expected_category": "Food",
+    "ground_truth_answer": "Tổng chi tiêu Food và Transport tháng 05/2026 là 3.800.000 VNĐ.",
+    "ground_truth_metric": 3800000.0
+  },
+  {
+    "id": "q20",
+    "question": "How much did I spend on Food in 2026-04?",
+    "expected_period": "2026-04",
+    "expected_category": "Food",
+    "ground_truth_answer": "In April 2026, you spent 3,600,000 VND on Food.",
+    "ground_truth_metric": 3600000.0
+  }
+]

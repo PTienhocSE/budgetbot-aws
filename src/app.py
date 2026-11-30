@@ -8,6 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from mangum import Mangum
 from pydantic import BaseModel
 
+from pfm_rag.adapters.providers import ProviderError
+
 from src.config import config
 from src.auth import (
     get_current_user,
@@ -37,6 +39,7 @@ app.add_middleware(
 ai_client = factory.make_ai()
 storage = factory.make_storage()
 userstore = factory.make_userstore()
+rag_service = factory.make_rag(userstore)
 
 
 # =====================================================================
@@ -131,6 +134,7 @@ def health() -> dict:
             "storage": config.storage_backend,
             "userstore": config.userstore_backend,
         },
+        "rag": rag_service.health_info() if rag_service else {"enabled": False},
     }
 
 
@@ -171,6 +175,7 @@ async def upload(
         storage=storage,
         userstore=userstore,
         auto_commit=auto_commit,
+        rag_service=rag_service,
     )
 
 
@@ -262,7 +267,10 @@ def create_transaction(
         "engine": engine,
     }
     created = userstore.add_transaction(user_id, txn)
-    return {"status": "created", "transaction": created or txn}
+    saved_txn = created or txn
+    if rag_service is not None:
+        rag_service.sync_after_create(user_id, saved_txn)
+    return {"status": "created", "transaction": saved_txn}
 
 
 @app.post("/transactions/batch")
@@ -285,6 +293,8 @@ def create_transaction_batch(
         res = userstore.add_transaction(user_id, txn)
         created_txns.append(res or txn)
         inserted += 1
+    if rag_service is not None and created_txns:
+        rag_service.sync_after_batch(user_id, created_txns)
     return {"status": "created", "count": inserted, "transactions": created_txns}
 
 
@@ -298,9 +308,12 @@ def update_transaction(
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
+    before = userstore.get_transaction(user_id, transaction_id) if hasattr(userstore, "get_transaction") else None
     result = userstore.update_transaction(user_id, transaction_id, updates)
     if not result:
         raise HTTPException(status_code=404, detail="Transaction not found")
+    if rag_service is not None:
+        rag_service.sync_after_update(user_id, before, result)
     return {"status": "updated", "transaction": result}
 
 
@@ -310,9 +323,12 @@ def delete_transaction(
     user_id: str = Depends(get_current_user),
 ) -> dict:
     """Delete a transaction."""
+    before = userstore.get_transaction(user_id, transaction_id) if hasattr(userstore, "get_transaction") else None
     deleted = userstore.delete_transaction(user_id, transaction_id)
     if deleted is False:
         raise HTTPException(status_code=404, detail="Transaction not found")
+    if rag_service is not None:
+        rag_service.sync_after_delete(user_id, before)
     return {"status": "deleted", "transaction_id": transaction_id}
 
 
@@ -321,7 +337,17 @@ def chat(
     request: ChatRequest,
     user_id: str = Depends(get_current_user),
 ) -> dict:
-    return handlers.handle_chat(user_id, request.message, ai_client, userstore, history=request.history)
+    try:
+        return handlers.handle_chat(
+            user_id,
+            request.message,
+            ai_client,
+            userstore,
+            history=request.history,
+            rag_service=rag_service,
+        )
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/chat/transaction")
@@ -335,13 +361,41 @@ def chat_transaction(
         request.message,
         ai_client,
         userstore,
+        rag_service=rag_service,
     )
 
 
 @app.get("/coach")
 def get_coach_insights(user_id: str = Depends(get_current_user)) -> dict:
     """Get AI generated budget insights for the user."""
-    return handlers.handle_coach(user_id, ai_client, userstore)
+    return handlers.handle_coach(user_id, ai_client, userstore, rag_service=rag_service)
+
+
+@app.get("/rag/anomalies")
+def rag_anomalies(
+    period: Optional[str] = None,
+    user_id: str = Depends(get_current_user),
+) -> dict:
+    """Detect statistical spending outliers (Z-score) for the current user."""
+    if rag_service is None:
+        raise HTTPException(status_code=503, detail="RAG service is disabled")
+    try:
+        anomalies = rag_service.get_anomalies(user_id, period=period)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"user_id": user_id, "period": period, "anomalies": anomalies}
+
+
+@app.post("/rag/reindex")
+def rag_reindex(user_id: str = Depends(get_current_user)) -> dict:
+    """Rebuild ChromaDB vector chunks from the authoritative relational store for the current user."""
+    if rag_service is None:
+        raise HTTPException(status_code=503, detail="RAG service is disabled")
+    try:
+        chunks_indexed = rag_service.reindex_user(user_id)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"status": "ok", "user_id": user_id, "chunks_indexed": chunks_indexed}
 
 
 @app.get("/caps")

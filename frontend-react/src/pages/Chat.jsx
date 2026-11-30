@@ -120,7 +120,17 @@ function Chat() {
         }
 
         const res = await apiClient.post('/chat', { message: msg, history: historyPayload });
-        setChatHistory(prev => [...prev, { sender: 'bot', text: res.data.reply }]);
+        setChatHistory(prev => [
+          ...prev,
+          {
+            sender: 'bot',
+            text: res.data.reply,
+            evidence: res.data.evidence_transactions || [],
+            metrics: res.data.metrics || null,
+            verificationStatus: res.data.verification_status || null,
+            faithfulnessScore: res.data.faithfulness_score ?? null,
+          }
+        ]);
       } catch (err) {
         setChatHistory(prev => [...prev, { sender: 'bot', text: t('chat.error_connect') }]);
       }
@@ -369,29 +379,123 @@ function Chat() {
                     <span>{msg.text}</span>
                   </div>
                 ) : !( ['saved', 'updated', 'deleted', 'ambiguous'].includes(msg.status) ) && (
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      h3: ({ children }) => <h4 style={{ margin: '0.2rem 0 0.5rem 0', fontSize: '0.98rem', fontWeight: 700, color: 'var(--primary-dark)' }}>{children}</h4>,
-                      h4: ({ children }) => <h5 style={{ margin: '0.2rem 0 0.4rem 0', fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-main)' }}>{children}</h5>,
-                      p: ({ children }) => <p style={{ margin: '0.3rem 0' }}>{children}</p>,
-                      ul: ({ children }) => <ul style={{ margin: '0.3rem 0 0.5rem 0', paddingLeft: '1.25rem' }}>{children}</ul>,
-                      ol: ({ children }) => <ol style={{ margin: '0.3rem 0 0.5rem 0', paddingLeft: '1.25rem' }}>{children}</ol>,
-                      li: ({ children }) => <li style={{ margin: '0.2rem 0' }}>{children}</li>,
-                      strong: ({ children }) => <strong style={{ fontWeight: 700 }}>{children}</strong>,
-                      code: ({ children }) => <code style={{ background: 'rgba(37,99,235,0.08)', color: 'var(--primary-dark)', padding: '0.1rem 0.4rem', borderRadius: '6px', fontWeight: 600, fontSize: '0.88em' }}>{children}</code>,
-                      table: ({ children }) => (
-                        <div style={{ overflowX: 'auto', margin: '0.5rem 0 0.25rem 0', borderRadius: '10px', border: '1px solid rgba(15, 23, 42, 0.08)', background: 'rgba(255,255,255,0.9)' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>{children}</table>
+                  <>
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        h3: ({ children }) => <h4 style={{ margin: '0.2rem 0 0.5rem 0', fontSize: '0.98rem', fontWeight: 700, color: 'var(--primary-dark)' }}>{children}</h4>,
+                        h4: ({ children }) => <h5 style={{ margin: '0.2rem 0 0.4rem 0', fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-main)' }}>{children}</h5>,
+                        p: ({ children }) => <p style={{ margin: '0.3rem 0' }}>{children}</p>,
+                        ul: ({ children }) => <ul style={{ margin: '0.3rem 0 0.5rem 0', paddingLeft: '1.25rem' }}>{children}</ul>,
+                        ol: ({ children }) => <ol style={{ margin: '0.3rem 0 0.5rem 0', paddingLeft: '1.25rem' }}>{children}</ol>,
+                        li: ({ children }) => <li style={{ margin: '0.2rem 0' }}>{children}</li>,
+                        strong: ({ children }) => <strong style={{ fontWeight: 700 }}>{children}</strong>,
+                        code: ({ children }) => <code style={{ background: 'rgba(37,99,235,0.08)', color: 'var(--primary-dark)', padding: '0.1rem 0.4rem', borderRadius: '6px', fontWeight: 600, fontSize: '0.88em' }}>{children}</code>,
+                        table: ({ children }) => (
+                          <div style={{ overflowX: 'auto', margin: '0.5rem 0 0.25rem 0', borderRadius: '10px', border: '1px solid rgba(15, 23, 42, 0.08)', background: 'rgba(255,255,255,0.9)' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>{children}</table>
+                          </div>
+                        ),
+                        thead: ({ children }) => <thead style={{ background: 'rgba(37, 99, 235, 0.07)' }}>{children}</thead>,
+                        th: ({ children, style }) => <th style={{ ...style, padding: '0.55rem 0.75rem', fontWeight: 700, color: 'var(--text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.3px', borderBottom: '1px solid rgba(15, 23, 42, 0.08)' }}>{children}</th>,
+                        td: ({ children, style }) => <td style={{ ...style, padding: '0.5rem 0.75rem', borderBottom: '1px solid rgba(15, 23, 42, 0.05)' }}>{children}</td>,
+                      }}
+                    >
+                      {msg.text}
+                    </ReactMarkdown>
+
+                    {(msg.verificationStatus || (msg.evidence && msg.evidence.length > 0)) && (() => {
+                      const status = msg.verificationStatus || 'passed';
+                      const badgeStyle = status === 'failed'
+                        ? { bg: 'rgba(245, 158, 11, 0.14)', color: '#b45309', label: t('chat.fallback_badge'), icon: 'fa-database' }
+                        : status === 'corrected'
+                        ? { bg: 'rgba(37, 99, 235, 0.12)', color: 'var(--primary-dark)', label: t('chat.corrected_badge'), icon: 'fa-shield-halved' }
+                        : { bg: 'rgba(16, 185, 129, 0.12)', color: '#047857', label: t('chat.verified_badge'), icon: 'fa-circle-check' };
+                      const scorePct = msg.faithfulnessScore !== null && msg.faithfulnessScore !== undefined
+                        ? Math.round(msg.faithfulnessScore * 100)
+                        : null;
+
+                      return (
+                        <div style={{ marginTop: '0.45rem', paddingTop: '0.45rem', borderTop: '1px dashed rgba(15, 23, 42, 0.1)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                          {msg.verificationStatus && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                              <span style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                background: badgeStyle.bg,
+                                color: badgeStyle.color,
+                                padding: '2px 9px',
+                                borderRadius: '999px',
+                                fontSize: '0.73rem',
+                                fontWeight: 700
+                              }}>
+                                <i className={`fa-solid ${badgeStyle.icon}`}></i>
+                                {badgeStyle.label}
+                                {scorePct !== null && ` • ${t('chat.faithfulness')}: ${scorePct}%`}
+                              </span>
+                            </div>
+                          )}
+
+                          {msg.evidence && msg.evidence.length > 0 && (
+                            <details style={{
+                              background: 'rgba(255, 255, 255, 0.72)',
+                              border: '1px solid rgba(15, 23, 42, 0.08)',
+                              borderRadius: '10px',
+                              padding: '0.45rem 0.65rem',
+                              fontSize: '0.8rem'
+                            }}>
+                              <summary style={{ cursor: 'pointer', fontWeight: 700, color: 'var(--primary-dark)', userSelect: 'none' }}>
+                                <i className="fa-solid fa-table-list" style={{ marginRight: '6px' }}></i>
+                                {t('chat.sources_title', { count: msg.evidence.length })}
+                              </summary>
+                              <div style={{ overflowX: 'auto', marginTop: '0.5rem' }}>
+                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                                  <thead>
+                                    <tr style={{ background: 'rgba(37, 99, 235, 0.06)', textAlign: 'left' }}>
+                                      <th style={{ padding: '0.35rem 0.5rem', color: 'var(--text-muted)' }}>{t('chat.col_date')}</th>
+                                      <th style={{ padding: '0.35rem 0.5rem', color: 'var(--text-muted)' }}>{t('chat.col_desc')}</th>
+                                      <th style={{ padding: '0.35rem 0.5rem', color: 'var(--text-muted)' }}>{t('chat.col_cat')}</th>
+                                      <th style={{ padding: '0.35rem 0.5rem', color: 'var(--text-muted)', textAlign: 'right' }}>{t('chat.col_amt')}</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {msg.evidence.map((ev, idx) => (
+                                      <tr key={ev.id || idx} style={{ borderTop: '1px solid rgba(15, 23, 42, 0.05)' }}>
+                                        <td style={{ padding: '0.35rem 0.5rem', whiteSpace: 'nowrap' }}>{ev.date}</td>
+                                        <td style={{ padding: '0.35rem 0.5rem' }}>{ev.description}</td>
+                                        <td style={{ padding: '0.35rem 0.5rem', whiteSpace: 'nowrap' }}>
+                                          <span style={{
+                                            background: 'var(--primary-light)',
+                                            color: 'var(--primary-dark)',
+                                            padding: '1px 7px',
+                                            borderRadius: '10px',
+                                            fontSize: '0.72rem',
+                                            fontWeight: 600
+                                          }}>
+                                            {getCategoryName(ev.category)}
+                                          </span>
+                                        </td>
+                                        <td style={{
+                                          padding: '0.35rem 0.5rem',
+                                          textAlign: 'right',
+                                          fontWeight: 700,
+                                          whiteSpace: 'nowrap',
+                                          color: ev.amount >= 0 ? 'var(--success)' : 'var(--error)'
+                                        }}>
+                                          {ev.amount >= 0 ? '+' : '-'}{formatCurrency(Math.abs(ev.amount))}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </details>
+                          )}
                         </div>
-                      ),
-                      thead: ({ children }) => <thead style={{ background: 'rgba(37, 99, 235, 0.07)' }}>{children}</thead>,
-                      th: ({ children, style }) => <th style={{ ...style, padding: '0.55rem 0.75rem', fontWeight: 700, color: 'var(--text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.3px', borderBottom: '1px solid rgba(15, 23, 42, 0.08)' }}>{children}</th>,
-                      td: ({ children, style }) => <td style={{ ...style, padding: '0.5rem 0.75rem', borderBottom: '1px solid rgba(15, 23, 42, 0.05)' }}>{children}</td>,
-                    }}
-                  >
-                    {msg.text}
-                  </ReactMarkdown>
+                      );
+                    })()}
+                  </>
                 )}
 
                 {['saved', 'updated', 'deleted'].includes(msg.status) && msg.transaction && (() => {
