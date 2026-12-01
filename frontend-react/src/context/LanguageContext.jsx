@@ -215,6 +215,15 @@ export const translations = {
     'chat.quick_q2': 'Last month spending',
     'chat.quick_q3': 'Total income',
     'chat.quick_q4': 'Food spending details',
+    'chat.sources_title': 'Sources & Evidence ({count})',
+    'chat.verified_badge': 'SQL Verified',
+    'chat.corrected_badge': 'Auto-corrected',
+    'chat.fallback_badge': 'SQL Direct Fallback',
+    'chat.faithfulness': 'Faithfulness',
+    'chat.col_date': 'Date',
+    'chat.col_desc': 'Description',
+    'chat.col_cat': 'Category',
+    'chat.col_amt': 'Amount',
 
     // Coach / Budget Coach page
     'coach.title': 'AI Budget Recommendations',
@@ -580,6 +589,15 @@ export const translations = {
     'chat.quick_q2': 'Tháng trước tiêu gì?',
     'chat.quick_q3': 'Tổng thu nhập',
     'chat.quick_q4': 'Ăn uống hết bao nhiêu?',
+    'chat.sources_title': 'Dữ liệu tham khảo ({count} giao dịch)',
+    'chat.verified_badge': 'Đã xác thực SQL',
+    'chat.corrected_badge': 'Đã tự hiệu chỉnh',
+    'chat.fallback_badge': 'Đối soát trực tiếp SQL',
+    'chat.faithfulness': 'Độ trung thực',
+    'chat.col_date': 'Ngày',
+    'chat.col_desc': 'Nội dung',
+    'chat.col_cat': 'Danh mục',
+    'chat.col_amt': 'Số tiền',
 
     // Coach / Budget Coach page
     'coach.title': 'Khuyến Nghị Chi Tiêu Từ AI',
