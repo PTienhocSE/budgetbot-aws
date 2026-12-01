@@ -22,7 +22,11 @@ from pfm_rag.adapters.providers import (
     OpenAILLMProvider,
     SentenceTransformerEmbeddingProvider,
 )
-from pfm_rag.adapters.vector import ChromaVectorAdapter, VectorStoreAdapter
+from pfm_rag.adapters.vector import (
+    ChromaVectorAdapter,
+    VectorDimensionMismatchError,
+    VectorStoreAdapter,
+)
 from pfm_rag.aggregator import AggregationEngine, format_currency_vn
 from pfm_rag.anomaly import AnomalyDetector
 from pfm_rag.normalizer import VietnameseNormalizer, get_month_range
@@ -650,10 +654,20 @@ class BudgetRAGEngine:
         """
         norm_query = self.normalizer.normalize(question)
 
-        if norm_query.is_comparative and len(norm_query.temporal_scopes) >= 2:
-            context_str, metrics, evidence = self._build_comparative_context(user_id, norm_query)
-        else:
-            context_str, metrics, evidence = self._build_standard_context(user_id, norm_query)
+        def _retrieve_context() -> Tuple[str, Dict[str, Any], List[Transaction]]:
+            if norm_query.is_comparative and len(norm_query.temporal_scopes) >= 2:
+                return self._build_comparative_context(user_id, norm_query)
+            return self._build_standard_context(user_id, norm_query)
+
+        try:
+            context_str, metrics, evidence = _retrieve_context()
+        except VectorDimensionMismatchError:
+            logger.warning(
+                "Auto-reindexing user '%s' after ChromaDB embedding dimension switch.",
+                user_id,
+            )
+            self.reindex_user(user_id)
+            context_str, metrics, evidence = _retrieve_context()
 
         system_prompt = (
             "Bạn là BudgetBot - trợ lý tài chính cá nhân thông minh và trung thực. "

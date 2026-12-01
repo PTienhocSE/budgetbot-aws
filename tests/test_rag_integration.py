@@ -300,3 +300,59 @@ def test_chat_returns_502_on_provider_error():
         assert "Upstream LLM unreachable" in res.json()["detail"]
     finally:
         rag_service.engine.llm = orig_llm
+
+
+def test_auto_recovers_from_embedding_dimension_switch(tmp_path):
+    """Switching embedding models on an existing ChromaDB dir must auto-reset and reindex cleanly."""
+    from pfm_rag.adapters.providers import MockEmbeddingProvider, MockLLMProvider
+    from pfm_rag.adapters.vector import ChromaVectorAdapter
+    from pfm_rag.engine import BudgetRAGEngine
+    from pfm_rag.normalizer import VietnameseNormalizer
+    from src.adapters.userstore import SQLiteUserStore
+    from src.rag.service import BudgetBotRAGService
+
+    db_file = str(tmp_path / "dim_switch.db")
+    chroma_dir = str(tmp_path / "chroma_persist")
+    store = SQLiteUserStore(db_file)
+    try:
+        uid = "u_dim_switch"
+        store.add_transaction(uid, {"date": "2026-04-10", "description": "Com", "amount": -100000.0, "category": "Food"})
+        store.add_transaction(uid, {"date": "2026-05-10", "description": "Pho", "amount": -250000.0, "category": "Food"})
+
+        # 1. Index using 384-dim embeddings (e.g. Mock or MiniLM)
+        emb_384 = MockEmbeddingProvider(dim=384)
+        engine_1 = BudgetRAGEngine(
+            db_adapter=BudgetBotDatabaseAdapter(store),
+            vector_adapter=ChromaVectorAdapter(
+                embedding_provider=emb_384,
+                collection_name="budgetbot_dim_test",
+                persist_directory=chroma_dir,
+            ),
+            llm_provider=MockLLMProvider(),
+            embedding_provider=emb_384,
+            normalizer=VietnameseNormalizer(reference_time=datetime(2026, 5, 31), taxonomy="budgetbot"),
+        )
+        svc_1 = BudgetBotRAGService(store, engine=engine_1, chroma_dir=chroma_dir)
+        assert svc_1.reindex_user(uid) >= 2
+
+        # 2. Reopen the SAME persistent ChromaDB directory with a 768-dim embedding provider
+        emb_768 = MockEmbeddingProvider(dim=768)
+        engine_2 = BudgetRAGEngine(
+            db_adapter=BudgetBotDatabaseAdapter(store),
+            vector_adapter=ChromaVectorAdapter(
+                embedding_provider=emb_768,
+                collection_name="budgetbot_dim_test",
+                persist_directory=chroma_dir,
+            ),
+            llm_provider=MockLLMProvider(),
+            embedding_provider=emb_768,
+            normalizer=VietnameseNormalizer(reference_time=datetime(2026, 5, 31), taxonomy="budgetbot"),
+        )
+        svc_2 = BudgetBotRAGService(store, engine=engine_2, chroma_dir=chroma_dir)
+
+        # Comparative query (same path as reported crash) must auto-reset, reindex, and succeed
+        res = svc_2.chat(uid, "So sánh chi tiêu tháng 05/2026 với tháng 04/2026")
+        assert res["metrics"]["difference_amount"] == 150000.0
+        assert res["verification_status"] == "passed"
+    finally:
+        store.conn.close()

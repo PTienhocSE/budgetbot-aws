@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import json
+import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -15,6 +16,17 @@ from chromadb.api.models.Collection import Collection
 
 from pfm_rag.adapters.providers import EmbeddingProvider
 from pfm_rag.schema import AggregatedChunk
+
+logger = logging.getLogger(__name__)
+
+
+class VectorDimensionMismatchError(RuntimeError):
+    """Raised when the active embedding dimension differs from an existing ChromaDB collection."""
+
+
+def _is_dimension_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return "dimension" in msg or "dimensionality" in msg
 
 
 class VectorStoreAdapter(ABC):
@@ -54,6 +66,7 @@ class ChromaVectorAdapter(VectorStoreAdapter):
         persist_directory: Optional[str] = None,
     ):
         self.embedding_provider = embedding_provider
+        self.collection_name = collection_name
         if persist_directory:
             Path(persist_directory).expanduser().resolve().mkdir(parents=True, exist_ok=True)
             self.client = chromadb.PersistentClient(path=persist_directory)
@@ -62,6 +75,17 @@ class ChromaVectorAdapter(VectorStoreAdapter):
 
         self.collection: Collection = self.client.get_or_create_collection(
             name=collection_name,
+            metadata={"hnsw:space": "cosine"},
+        )
+
+    def reset_collection(self) -> None:
+        """Drops and recreates the ChromaDB collection (e.g. after switching embedding models)."""
+        try:
+            self.client.delete_collection(name=self.collection_name)
+        except Exception:
+            pass
+        self.collection = self.client.get_or_create_collection(
+            name=self.collection_name,
             metadata={"hnsw:space": "cosine"},
         )
 
@@ -91,12 +115,30 @@ class ChromaVectorAdapter(VectorStoreAdapter):
             for c in chunks
         ]
 
-        self.collection.upsert(
-            ids=ids,
-            embeddings=embeddings,
-            documents=texts,
-            metadatas=metadatas,
-        )
+        try:
+            self.collection.upsert(
+                ids=ids,
+                embeddings=embeddings,
+                documents=texts,
+                metadatas=metadatas,
+            )
+        except Exception as exc:
+            if _is_dimension_error(exc):
+                logger.warning(
+                    "ChromaDB embedding dimension mismatch during upsert (%s). "
+                    "Resetting collection '%s' for the new embedding model.",
+                    exc,
+                    self.collection_name,
+                )
+                self.reset_collection()
+                self.collection.upsert(
+                    ids=ids,
+                    embeddings=embeddings,
+                    documents=texts,
+                    metadatas=metadatas,
+                )
+            else:
+                raise
 
     def query(
         self,
@@ -140,11 +182,23 @@ class ChromaVectorAdapter(VectorStoreAdapter):
         if effective_top_k <= 0:
             return []
 
-        res = self.collection.query(
-            query_embeddings=[query_embedding],
-            n_results=effective_top_k,
-            where=where_filter,
-        )
+        try:
+            res = self.collection.query(
+                query_embeddings=[query_embedding],
+                n_results=effective_top_k,
+                where=where_filter,
+            )
+        except Exception as exc:
+            if _is_dimension_error(exc):
+                logger.warning(
+                    "ChromaDB embedding dimension mismatch during query (%s). "
+                    "Resetting collection '%s' so the caller can auto-reindex.",
+                    exc,
+                    self.collection_name,
+                )
+                self.reset_collection()
+                raise VectorDimensionMismatchError(str(exc)) from exc
+            raise
 
         results: List[AggregatedChunk] = []
         if not res or not res["ids"] or not res["ids"][0]:
