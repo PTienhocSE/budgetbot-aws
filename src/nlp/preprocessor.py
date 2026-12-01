@@ -58,6 +58,29 @@ _RE_URLS_EMAILS = re.compile(r"(?:https?://\S+|www\.\S+|\S+@\S+\.\S+)")
 _RE_SPECIAL_CHARS = re.compile(r"[^\w\s]", re.UNICODE)
 _RE_DIGITS = re.compile(r"\b\d+\b")
 _RE_MULTIPLE_SPACES = re.compile(r"\s+")
+_RE_AMOUNT_TOKENS = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*(?:k|tr|m|nghin|ngan|trieu|vnd|vnđ|đ|d)\b",
+    re.IGNORECASE,
+)
+
+# Common Vietnamese financial/daily transaction abbreviations expanded before tokenization
+ABBREVIATION_MAP = {
+    "cf": "cà phê",
+    "caphe": "cà phê",
+    "ts": "trà sữa",
+    "trasua": "trà sữa",
+    "bm": "bánh mì",
+    "banhmi": "bánh mì",
+    "ck": "chuyển khoản",
+    "ktx": "ký túc xá",
+    "bv": "bệnh viện",
+    "đt": "điện thoại",
+    "dt": "điện thoại",
+}
+_RE_ABBREVIATIONS = re.compile(
+    r"(?<!\w)(" + "|".join(re.escape(k) for k in ABBREVIATION_MAP) + r")(?!\w)",
+    re.IGNORECASE,
+)
 
 
 def normalize_unicode(text: str) -> str:
@@ -134,6 +157,37 @@ def remove_standalone_numbers(text: str) -> str:
     return _RE_DIGITS.sub(" ", text)
 
 
+def expand_abbreviations(text: str) -> str:
+    """Expand common Vietnamese transaction abbreviations (e.g., 'cf' -> 'cà phê')."""
+    if not text:
+        return ""
+    return _RE_ABBREVIATIONS.sub(lambda m: ABBREVIATION_MAP.get(m.group(1).lower(), m.group(1)), text)
+
+
+def normalize_override_key(text: Any) -> str:
+    """Normalize a transaction description into a stable, accent-free lookup key for user overrides."""
+    if text is None:
+        return ""
+    s = str(text).strip()
+    if not s:
+        return ""
+    s = _RE_AMOUNT_TOKENS.sub(" ", s)
+    cleaned = preprocess(
+        s,
+        lowercase=True,
+        remove_codes=True,
+        remove_accounts=True,
+        remove_specials=True,
+        remove_numbers=True,
+        tokenize=False,
+        expand_abbr=True,
+    )
+    if not cleaned:
+        return ""
+    unaccented = remove_vietnamese_accents(cleaned)
+    return _RE_MULTIPLE_SPACES.sub(" ", unaccented).strip()
+
+
 def tokenize_vietnamese(text: str) -> str:
     """Tokenize Vietnamese compound words using pyvi.ViTokenizer.
 
@@ -159,6 +213,7 @@ def preprocess(
     remove_specials: bool = True,
     remove_numbers: bool = True,
     tokenize: bool = True,
+    expand_abbr: bool = True,
 ) -> str:
     """Complete preprocessing pipeline for Vietnamese bank transaction text.
 
@@ -171,8 +226,9 @@ def preprocess(
         6. Strip special characters and punctuation.
         7. Strip standalone digits (if remove_numbers=True).
         8. Collapse multiple whitespace and strip.
-        9. Vietnamese compound word tokenization via pyvi (if tokenize=True).
-        10. Final whitespace normalization.
+        9. Expand common Vietnamese abbreviations (if expand_abbr=True).
+        10. Vietnamese compound word tokenization via pyvi (if tokenize=True).
+        11. Final whitespace normalization.
 
     Args:
         text: Raw transaction description.
@@ -182,6 +238,7 @@ def preprocess(
         remove_specials: Whether to remove special characters (default: True).
         remove_numbers: Whether to remove isolated numbers (default: True).
         tokenize: Whether to apply pyvi compound word tokenization (default: True).
+        expand_abbr: Whether to expand common abbreviations (default: True).
 
     Returns:
         Cleaned, normalized, and tokenized string.
@@ -219,14 +276,18 @@ def preprocess(
     if remove_numbers:
         s = remove_standalone_numbers(s)
 
-    # 8. Collapse spaces before tokenization
+    # 8. Collapse spaces before abbreviation expansion & tokenization
     s = _RE_MULTIPLE_SPACES.sub(" ", s).strip()
 
-    # 9. Tokenization (pyvi)
+    # 9. Expand Vietnamese abbreviations (e.g. cf -> cà phê)
+    if expand_abbr and s:
+        s = expand_abbreviations(s)
+
+    # 10. Tokenization (pyvi)
     if tokenize and s:
         s = tokenize_vietnamese(s)
 
-    # 10. Final whitespace cleanup
+    # 11. Final whitespace cleanup
     s = _RE_MULTIPLE_SPACES.sub(" ", s).strip()
     return s
 

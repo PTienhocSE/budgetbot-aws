@@ -327,7 +327,7 @@ class LocalAI:
             "microsoft 365", "thuê bao", "thue bao", "gia hạn"
         ],
         "Food": [
-            "restaurant", "cafe", "coffee", "starbucks", "highlands", "phở", "pho", "food",
+            "restaurant", "cafe", "coffee", "cf", "caphe", "starbucks", "highlands", "phở", "pho", "food",
             "grab food", "grabfood", "shopee food", "shopeefood", "lunch", "dinner", "bakery",
             "cà phê", "ca phe", "cơm", "com", "bún", "bun", "ăn uống", "an uong",
             "quán ăn", "quan an", "nhà hàng", "nha hang", "trà sữa", "tra sua",
@@ -421,16 +421,73 @@ class LocalAI:
 
         # Handle the /coach prompt which expects a JSON object with insights and suggested_caps
         if "financial data" in msg or "spending summary" in msg or msg.startswith("analyze"):
-            return """{
-              "insights": [
-                {"title": "Quản lý Tốt", "description": "Bạn đang quản lý chi tiêu rất hiệu quả ở chế độ Local AI.", "type": "positive", "actionable_steps": ["Hãy tiếp tục duy trì thói quen ghi chép chi tiêu."]},
-                {"title": "Cảnh báo Nhỏ", "description": "Lưu ý một số danh mục chi tiêu có thể đang tăng lên.", "type": "warning", "actionable_steps": ["Xem lại danh mục Food nếu vượt quá ngân sách."]},
-                {"title": "Mẹo Tiết kiệm", "description": "Thử thiết lập tính năng Cảnh báo (Caps & Alerts) để ngân sách không bao giờ bị vượt ngưỡng.", "type": "neutral", "actionable_steps": ["Vào phần Caps & Alerts để thiết lập hạn mức."]}
-              ],
-              "suggested_caps": [
-                {"category": "Food", "suggested_cap": 2000000, "reason": "Dựa trên chi tiêu Food tháng trước, đặt hạn mức 2M sẽ giúp bạn tiết kiệm."}
-              ]
-            }"""
+            from src.adapters import caps as caps_store
+            from src import advisor
+
+            caps = caps_store.get_caps(user_id)
+            forecast = advisor.build_forecast(user_id=user_id, userstore=userstore, caps=caps)
+            insights = []
+
+            def _fmt(val: float) -> str:
+                return f"{abs(val):,.0f}".replace(",", ".") + "đ"
+
+            if forecast["current_income"] > 0:
+                if forecast["projected_net"] >= 0:
+                    insights.append({
+                        "title": "Dự báo cuối tháng khả quan",
+                        "description": f"Với tốc độ chi {_fmt(forecast['daily_burn_rate'])}/ngày, cuối tháng bạn dự kiến còn dư khoảng {_fmt(forecast['projected_net'])} từ thu nhập {_fmt(forecast['current_income'])}.",
+                        "type": "positive",
+                        "actionable_steps": ["Trích ngay khoản dư dự kiến vào mục tiêu tiết kiệm khi nhận lương."],
+                    })
+                else:
+                    insights.append({
+                        "title": "Cảnh báo thâm hụt cuối tháng",
+                        "description": f"Dự kiến tổng chi cuối tháng đạt {_fmt(forecast['projected_expense'])}, vượt thu nhập {_fmt(forecast['current_income'])} khoảng {_fmt(abs(forecast['projected_net']))}.",
+                        "type": "warning",
+                        "actionable_steps": [
+                            "Giảm ngay các khoản mua sắm và giải trí không thiết yếu trong những ngày còn lại.",
+                            "Kiểm tra bảng dự báo hạn mức để giữ mức chi tối đa mỗi ngày.",
+                        ],
+                    })
+
+            risk_caps = [c for c in forecast["cap_forecasts"] if c["status"] in ("exceeded", "at_risk")]
+            if risk_caps:
+                top_risk = risk_caps[0]
+                insights.append({
+                    "title": f"Nguy cơ vượt hạn mức {top_risk['category']}",
+                    "description": f"Danh mục {top_risk['category']} đã chi {_fmt(top_risk['spent'])} / hạn mức {_fmt(top_risk['cap'])}, dự báo cuối tháng đạt {_fmt(top_risk['projected_spend'])}.",
+                    "type": "warning",
+                    "actionable_steps": [
+                        f"Giới hạn chi tiêu {top_risk['category']} tối đa {_fmt(top_risk['safe_daily_allowance'])}/ngày từ nay đến cuối tháng."
+                    ],
+                })
+
+            if forecast["recurring_leaks"]:
+                leak = forecast["recurring_leaks"][0]
+                insights.append({
+                    "title": f"Phát hiện khoản chi lặp lại: {leak['pattern']}",
+                    "description": f"Bạn đã chi {leak['count']} lần trong tháng này với tổng {_fmt(leak['total_amount'])} (~{_fmt(leak['annualized_impact'])}/năm).",
+                    "type": "neutral",
+                    "actionable_steps": [f"Rà soát lại tần suất chi cho '{leak['pattern']}' để cắt giảm 20-30%."],
+                })
+
+            if not insights:
+                insights.append({
+                    "title": "Sẵn sàng theo dõi tài chính",
+                    "description": "Hãy thêm giao dịch hoặc nhập sao kê tháng này để cố vấn phân tích sâu hơn tốc độ chi và gợi ý hạn mức.",
+                    "type": "neutral",
+                    "actionable_steps": ["Thiết lập hạn mức cho Food và Shopping ở tab Hạn mức & Cảnh báo."],
+                })
+
+            suggested_caps = [
+                {
+                    "category": item["category"],
+                    "suggested_cap": item["suggested_cap"],
+                    "reason": f"Đã chi {_fmt(item['spent'])} (dự kiến {_fmt(item['projected_spend'])} cuối tháng) nhưng chưa đặt hạn mức.",
+                }
+                for item in forecast["uncapped_top_categories"]
+            ]
+            return json.dumps({"insights": insights, "suggested_caps": suggested_caps}, ensure_ascii=False)
 
         def _previous_month() -> str:
             today = datetime.date.today().replace(day=1)

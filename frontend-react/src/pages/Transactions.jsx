@@ -172,13 +172,15 @@ function Transactions() {
     e.preventDefault();
     try {
       const finalAmount = resolveAmountByCategory(editingTxn.category, editingTxn.type, editingTxn.amount);
+      const categoryChanged = editingTxn.originalCategory && editingTxn.category !== editingTxn.originalCategory;
 
       await apiClient.put(`/transactions/${encodeURIComponent(editingTxn.id)}`, {
         date: editingTxn.date,
         description: editingTxn.description,
         amount: finalAmount,
         category: editingTxn.category,
-        confidence: editingTxn.confidence || 'high'
+        confidence: 'high',
+        ...(categoryChanged ? { engine: 'user_confirmed' } : {})
       });
       setEditingTxn(null);
       refreshTransactions();
@@ -848,6 +850,7 @@ function Transactions() {
                     className="btn-icon-action"
                     onClick={() => setEditingTxn({
                       ...tItem,
+                      originalCategory: tItem.category,
                       type: tItem.amount >= 0 ? 'in' : 'out',
                       amount: Math.abs(tItem.amount)
                     })}

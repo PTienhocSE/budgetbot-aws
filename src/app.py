@@ -17,7 +17,7 @@ from src.auth import (
     login_user,
     get_user_profile,
 )
-from src.adapters import factory, caps as caps_store
+from src.adapters import factory, caps as caps_store, goals as goals_store
 from src.nlp.predictor import predict_transaction
 from src import handlers
 
@@ -66,6 +66,7 @@ class TransactionRequest(BaseModel):
     category: Optional[str] = "uncategorized"
     confidence: Optional[str] = "high"
     engine: Optional[str] = None
+    original_category: Optional[str] = None
 
 class TransactionUpdateRequest(BaseModel):
     date: Optional[str] = None
@@ -82,6 +83,19 @@ class TransactionBatchRequest(BaseModel):
 class CapRequest(BaseModel):
     category: str
     amount: float
+
+
+class GoalRequest(BaseModel):
+    name: str
+    target_amount: float
+    target_months: int
+
+
+class SimulatePurchaseRequest(BaseModel):
+    item_name: str
+    amount: float
+    category: str = "Shopping"
+    installments: int = 1
 
 
 class PredictRequest(BaseModel):
@@ -253,7 +267,14 @@ def create_transaction(
         confidence = req.confidence or "high"
         engine = req.engine or "user_input"
     else:
-        cat_result = ai_client.categorize(req.description, req.amount, req.date)
+        cat_result = handlers.categorize_for_user(
+            user_id=user_id,
+            description=req.description,
+            amount=req.amount,
+            date=req.date,
+            ai_client=ai_client,
+            userstore=userstore,
+        )
         category = cat_result["category"]
         confidence = cat_result.get("confidence_level", cat_result.get("confidence", "high"))
         engine = cat_result.get("engine", "nlp_ml")
@@ -291,6 +312,14 @@ def create_transaction_batch(
             "engine": t_req.engine or "user_confirmed",
         }
         res = userstore.add_transaction(user_id, txn)
+        if t_req.original_category and txn["category"] and t_req.original_category.strip() != txn["category"].strip():
+            handlers.record_category_feedback(
+                userstore=userstore,
+                user_id=user_id,
+                description=t_req.description,
+                corrected_category=txn["category"],
+                original_category=t_req.original_category,
+            )
         created_txns.append(res or txn)
         inserted += 1
     if rag_service is not None and created_txns:
@@ -304,17 +333,58 @@ def update_transaction(
     req: TransactionUpdateRequest,
     user_id: str = Depends(get_current_user),
 ) -> dict:
-    """Update an existing transaction."""
+    """Update an existing transaction and record category corrections into user memory."""
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
-    before = userstore.get_transaction(user_id, transaction_id) if hasattr(userstore, "get_transaction") else None
+
+    existing = userstore.get_transaction(user_id, transaction_id) if hasattr(userstore, "get_transaction") else None
+    category_changed = (
+        existing is not None
+        and "category" in updates
+        and updates["category"] != existing.get("category")
+    )
+    if category_changed:
+        updates.setdefault("confidence", "high")
+        updates.setdefault("engine", "user_confirmed")
+
     result = userstore.update_transaction(user_id, transaction_id, updates)
     if not result:
         raise HTTPException(status_code=404, detail="Transaction not found")
+
+    if category_changed:
+        handlers.record_category_feedback(
+            userstore=userstore,
+            user_id=user_id,
+            description=updates.get("description") or existing.get("description", ""),
+            corrected_category=updates["category"],
+            original_category=existing.get("category"),
+        )
     if rag_service is not None:
         rag_service.sync_after_update(user_id, before, result)
     return {"status": "updated", "transaction": result}
+
+
+@app.get("/nlp/overrides")
+def list_nlp_overrides(user_id: str = Depends(get_current_user)) -> dict:
+    """List personal category overrides learned from the current user's edits."""
+    if not hasattr(userstore, "list_category_overrides"):
+        return {"overrides": []}
+    return {"overrides": userstore.list_category_overrides(user_id)}
+
+
+@app.delete("/nlp/overrides/{override_id}")
+def delete_nlp_override(
+    override_id: str,
+    user_id: str = Depends(get_current_user),
+) -> dict:
+    """Delete a learned personal category override rule."""
+    if not hasattr(userstore, "delete_category_override"):
+        raise HTTPException(status_code=404, detail="Override not found")
+    deleted = userstore.delete_category_override(user_id, override_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Override not found")
+    return {"status": "deleted", "override_id": override_id}
 
 
 @app.delete("/transactions/{transaction_id}")
@@ -396,6 +466,88 @@ def rag_reindex(user_id: str = Depends(get_current_user)) -> dict:
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"status": "ok", "user_id": user_id, "chunks_indexed": chunks_indexed}
+
+
+@app.get("/coach/forecast")
+def get_coach_forecast(
+    month: Optional[str] = None,
+    user_id: str = Depends(get_current_user),
+) -> dict:
+    """Get deterministic run-rate spending forecast, cap risks, leaks, and anomalies."""
+    return handlers.handle_coach_forecast(user_id, month, userstore)
+
+
+@app.post("/coach/goal-plan")
+def plan_coach_goal(
+    req: GoalRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict:
+    """Calculate feasibility and suggested category caps for a savings goal."""
+    try:
+        return handlers.handle_coach_goal_plan(
+            user_id=user_id,
+            name=req.name,
+            target_amount=req.target_amount,
+            target_months=req.target_months,
+            userstore=userstore,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/coach/simulate-purchase")
+def simulate_coach_purchase(
+    req: SimulatePurchaseRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict:
+    """Simulate financial impact of a planned purchase."""
+    try:
+        return handlers.handle_coach_simulate_purchase(
+            user_id=user_id,
+            item_name=req.item_name,
+            amount=req.amount,
+            category=req.category,
+            installments=req.installments,
+            userstore=userstore,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/coach/goals")
+def list_coach_goals(user_id: str = Depends(get_current_user)) -> dict:
+    """List user's saved savings goals."""
+    return {"goals": goals_store.list_goals(user_id)}
+
+
+@app.post("/coach/goals", status_code=201)
+def create_coach_goal(
+    req: GoalRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict:
+    """Save a new savings goal."""
+    try:
+        goal = goals_store.create_goal(
+            user_id=user_id,
+            name=req.name,
+            target_amount=req.target_amount,
+            target_months=req.target_months,
+        )
+        return {"status": "created", "goal": goal}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/coach/goals/{goal_id}")
+def delete_coach_goal(
+    goal_id: str,
+    user_id: str = Depends(get_current_user),
+) -> dict:
+    """Delete a saved savings goal."""
+    deleted = goals_store.delete_goal(user_id, goal_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    return {"status": "deleted", "goal_id": goal_id}
 
 
 @app.get("/caps")

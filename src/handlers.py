@@ -13,6 +13,52 @@ def _parse_csv(data: bytes) -> list:
     return parse_statement(data, "statement.csv")
 
 
+def categorize_for_user(
+    user_id: str | None,
+    description: str,
+    amount: float,
+    date: str,
+    ai_client,
+    userstore=None,
+) -> dict:
+    """Categorize a transaction, prioritizing the user's personal correction memory."""
+    if user_id and userstore is not None and hasattr(userstore, "lookup_category_override"):
+        try:
+            override = userstore.lookup_category_override(user_id, description)
+            if override and override.get("category"):
+                return {
+                    "category": override["category"],
+                    "confidence": "high",
+                    "confidence_level": "high",
+                    "confidence_score": 0.99,
+                    "engine": "user_memory",
+                }
+        except Exception:
+            pass
+    return ai_client.categorize(description, amount, date)
+
+
+def record_category_feedback(
+    userstore,
+    user_id: str,
+    description: str,
+    corrected_category: str,
+    original_category: str | None = None,
+) -> dict | None:
+    """Persist a user's manual category correction into personal override memory."""
+    if userstore is None or not hasattr(userstore, "save_category_override"):
+        return None
+    try:
+        return userstore.save_category_override(
+            user_id=user_id,
+            description=description,
+            corrected_category=corrected_category,
+            original_category=original_category,
+        )
+    except Exception:
+        return None
+
+
 def handle_upload(
     user_id: str,
     filename: str,
@@ -106,8 +152,13 @@ def handle_upload(
             rows = parse_statement(data, filename)
             parsed_count = len(rows)
             for row in rows:
-                cat_result = ai_client.categorize(
-                    description=row["description"], amount=row["amount"], date=row["date"]
+                cat_result = categorize_for_user(
+                    user_id=user_id,
+                    description=row["description"],
+                    amount=row["amount"],
+                    date=row["date"],
+                    ai_client=ai_client,
+                    userstore=userstore,
                 )
                 conf = cat_result.get("confidence_level", cat_result.get("confidence", "high"))
                 txn = {
@@ -749,7 +800,14 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore, ra
             eff_abs_amt = abs(float(final_u.get("amount", base_txn.get("amount", 0))))
 
             if "category" not in final_u and "description" in final_u:
-                cat_res = ai_engine.categorize(description=eff_desc, amount=eff_abs_amt, date=eff_date)
+                cat_res = categorize_for_user(
+                    user_id=user_id,
+                    description=eff_desc,
+                    amount=eff_abs_amt,
+                    date=eff_date,
+                    ai_client=ai_engine,
+                    userstore=userstore,
+                )
                 final_u["category"] = cat_res.get("category", base_txn.get("category", "Other"))
                 final_u["confidence"] = cat_res.get("confidence_level", cat_res.get("confidence", "high"))
                 final_u["engine"] = cat_res.get("engine", "nlp_ml")
@@ -772,6 +830,14 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore, ra
         target = matches[0]
         final_updates = _finalize_updates(target, updates)
         updated_txn = userstore.update_transaction(user_id, target["id"], final_updates)
+        if explicit_cat and final_updates.get("category") and final_updates["category"] != target.get("category"):
+            record_category_feedback(
+                userstore=userstore,
+                user_id=user_id,
+                description=final_updates.get("description") or target.get("description", ""),
+                corrected_category=final_updates["category"],
+                original_category=target.get("category"),
+            )
         saved_updated = updated_txn or {**target, **final_updates}
         if rag_service is not None:
             rag_service.sync_after_update(user_id, target, saved_updated)
@@ -790,10 +856,13 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore, ra
             "detail": "Không thể trích xuất giao dịch. Ví dụ: 'Ăn xôi 50k', 'Sửa giao dịch ăn xôi thành ăn phở 60k', hoặc 'Xóa giao dịch ăn xôi 50k hôm nay'."
         }
 
-    cat_result = ai_engine.categorize(
+    cat_result = categorize_for_user(
+        user_id=user_id,
         description=txn["description"],
         amount=txn["amount"],
         date=txn["date"],
+        ai_client=ai_engine,
+        userstore=userstore,
     )
     txn["category"] = cat_result.get("category", "uncategorized")
     txn["confidence"] = cat_result.get("confidence_level", cat_result.get("confidence", "high"))
@@ -821,37 +890,92 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore, ra
     }
 
 
-def handle_coach(user_id: str, ai_client, userstore, rag_service=None) -> dict:
-    """Generate budget insights based on the user's spending data."""
+def handle_coach_forecast(user_id: str, month: Optional[str], userstore) -> dict:
+    """Compute monthly run-rate spending forecast, cap risks, leaks, anomalies, and baseline."""
+    from src.adapters import caps as caps_store
+    from src import advisor
+
+    caps = caps_store.get_caps(user_id)
+    return advisor.build_forecast(user_id=user_id, userstore=userstore, caps=caps, month=month)
+
+
+def handle_coach_goal_plan(user_id: str, name: str, target_amount: float, target_months: int, userstore) -> dict:
+    """Plan a savings goal against the user's 3-month baseline and suggest category caps."""
+    from src.adapters import caps as caps_store
+    from src import advisor
+
+    caps = caps_store.get_caps(user_id)
+    forecast = advisor.build_forecast(user_id=user_id, userstore=userstore, caps=caps)
+    return advisor.plan_savings_goal(
+        name=name,
+        target_amount=target_amount,
+        target_months=target_months,
+        baseline=forecast["baseline"],
+        caps=caps,
+    )
+
+
+def handle_coach_simulate_purchase(
+    user_id: str,
+    item_name: str,
+    amount: float,
+    category: str,
+    installments: int,
+    userstore,
+) -> dict:
+    """Simulate a planned purchase against projected monthly net, caps, and active savings goals."""
+    from src.adapters import caps as caps_store, goals as goals_store
+    from src import advisor
+
+    caps = caps_store.get_caps(user_id)
+    forecast = advisor.build_forecast(user_id=user_id, userstore=userstore, caps=caps)
+    goals = goals_store.list_goals(user_id)
+    return advisor.simulate_purchase(
+        item_name=item_name,
+        amount=amount,
+        category=category,
+        installments=installments,
+        forecast=forecast,
+        caps=caps,
+        goals=goals,
+    )
+
+
+def handle_coach(user_id: str, ai_client, userstore) -> dict:
+    """Generate budget insights based on the user's spending data, income, caps, forecast, and goals."""
     from datetime import datetime, timezone
     import json
-    
+    from src.adapters import caps as caps_store, goals as goals_store
+    from src import advisor
+
     now = datetime.now(timezone.utc)
     current_month_str = now.strftime("%Y-%m")
     if now.month == 1:
         prev_month_str = f"{now.year - 1}-12"
     else:
         prev_month_str = f"{now.year}-{now.month - 1:02d}"
-        
+
     current_txns = userstore.list_transactions(user_id, month=current_month_str)
     prev_txns = userstore.list_transactions(user_id, month=prev_month_str)
-    
-    # Calculate category spending distribution in Python for chartData
+
     curr_totals = {}
     prev_totals = {}
-    
+    curr_income = 0.0
+
     for txn in current_txns:
         amt = float(txn.get("amount", 0))
-        if amt < 0:
-            cat = txn.get("category", "Other")
+        cat = txn.get("category", "Other")
+        if str(cat).lower() == "income" or amt > 0:
+            curr_income += abs(amt)
+        elif amt < 0:
             curr_totals[cat] = curr_totals.get(cat, 0) + abs(amt)
-            
+
     for txn in prev_txns:
         amt = float(txn.get("amount", 0))
         if amt < 0:
             cat = txn.get("category", "Other")
             prev_totals[cat] = prev_totals.get(cat, 0) + abs(amt)
-            
+
     chartData = [{"name": k, "value": v} for k, v in curr_totals.items()]
     chartData = sorted(chartData, key=lambda x: x["value"], reverse=True)
 
@@ -874,6 +998,11 @@ def handle_coach(user_id: str, ai_client, userstore, rag_service=None) -> dict:
     
     prompt = f"""Analyze the user's financial data and provide financial insights and budget cap suggestions. 
 Data Summary: {summary_text}
+
+Guidelines:
+- Respond in Vietnamese if most transaction descriptions or context are Vietnamese, otherwise English.
+- Reference the user's actual income, spending categories, projected end-of-month balance, recurring leaks, or savings goals when relevant.
+- Do NOT suggest a budget cap for a category that already has one in Active Budget Caps unless raising/lowering it is clearly justified.
 
 Format the output STRICTLY as a JSON object. Do not include markdown code block wrappers (like ```json), just the raw JSON.
 The JSON object must have:
@@ -899,39 +1028,38 @@ Example:
   ]
 }}
 """
-    
+
     reply = ai_client.chat(user_id, prompt, userstore)
-    
+
     try:
-        # Some LLMs wrap JSON in markdown blocks
         if "```json" in reply:
             reply = reply.split("```json")[1].split("```")[0].strip()
         elif "```" in reply:
             reply = reply.split("```")[1].split("```")[0].strip()
-            
+
         start_idx = reply.find('{')
         end_idx = reply.rfind('}')
         if start_idx != -1 and end_idx != -1:
-            reply = reply[start_idx:end_idx+1]
-            
+            reply = reply[start_idx:end_idx + 1]
+
         result = json.loads(reply)
         insights = result.get("insights", [])
         suggested_caps = result.get("suggested_caps", [])
     except Exception as e:
-        # Fallback if parsing fails
         insights = [
             {
-                "title": "AI Insight Error", 
-                "description": f"Failed to parse AI output. Raw text: {reply}. Error: {str(e)}", 
+                "title": "AI Insight Error",
+                "description": f"Failed to parse AI output. Raw text: {reply}. Error: {str(e)}",
                 "type": "neutral",
-                "actionable_steps": ["Check the backend logs."]
+                "actionable_steps": ["Check the backend logs."],
             }
         ]
         suggested_caps = []
-        
+
     return {
         "insights": insights,
         "suggested_caps": suggested_caps,
-        "chartData": chartData
+        "chartData": chartData,
+        "generated_at": now.isoformat(),
     }
 
