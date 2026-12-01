@@ -21,6 +21,7 @@ def handle_upload(
     storage,
     userstore,
     auto_commit: bool = True,
+    rag_service=None,
 ) -> dict:
     import uuid
     from datetime import datetime, timezone
@@ -44,6 +45,7 @@ def handle_upload(
         samples = []
         needs_review = []
         all_transactions = []
+        inserted_txns = []
         parsed_count = 0
 
         if filename.lower().endswith((".pdf", ".png", ".jpg", ".jpeg")):
@@ -88,7 +90,8 @@ def handle_upload(
 
                 if auto_commit:
                     if txn.get("confidence") == "high":
-                        userstore.add_transaction(user_id, txn)
+                        saved_txn = userstore.add_transaction(user_id, txn)
+                        inserted_txns.append(saved_txn or txn)
                         inserted += 1
                         if len(samples) < 5:
                             samples.append(txn)
@@ -132,7 +135,8 @@ def handle_upload(
 
                 if auto_commit:
                     if txn.get("confidence") == "high":
-                        userstore.add_transaction(user_id, txn)
+                        saved_txn = userstore.add_transaction(user_id, txn)
+                        inserted_txns.append(saved_txn or txn)
                         inserted += 1
                         if len(samples) < 5:
                             samples.append(txn)
@@ -143,6 +147,9 @@ def handle_upload(
                         needs_review.append(txn)
                     if len(samples) < 5:
                         samples.append(txn)
+
+        if rag_service is not None and inserted_txns:
+            rag_service.sync_after_batch(user_id, inserted_txns)
 
         # Store completed job status locally
         _local_jobs[job_id] = {
@@ -462,10 +469,20 @@ def handle_list_transactions(
     }
 
 
-def handle_chat(user_id: str, message: str, ai_client, userstore, history: list[dict] = None) -> dict:
-    # Pass userstore to the AI client so it can autonomously call tools to fetch data
+def handle_chat(
+    user_id: str,
+    message: str,
+    ai_client,
+    userstore,
+    history: list[dict] = None,
+    rag_service=None,
+) -> dict:
+    if rag_service is not None:
+        return rag_service.chat(user_id, message, history=history)
+
+    # Fallback: Pass userstore to the AI client so it can autonomously call tools to fetch data
     reply = ai_client.chat(user_id, message, userstore, history=history)
-    
+
     return {
         "reply": reply
     }
@@ -622,7 +639,7 @@ def _are_distinct_txns(txns: list[dict]) -> bool:
     return len(sigs) > 1
 
 
-def handle_chat_transaction(user_id: str, message: str, ai_client, userstore) -> dict:
+def handle_chat_transaction(user_id: str, message: str, ai_client, userstore, rag_service=None) -> dict:
     """
     Parse natural-language Add, Edit, or Delete transaction commands,
     execute against userstore, and return a structured status card payload.
@@ -665,6 +682,8 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore) ->
 
         target = matches[0]
         userstore.delete_transaction(user_id, target["id"])
+        if rag_service is not None:
+            rag_service.sync_after_delete(user_id, target)
         formatted_amount = f"{abs(float(target.get('amount', 0))):,.0f}".replace(",", ".")
         sign = "+" if float(target.get("amount", 0)) >= 0 else "-"
         return {
@@ -753,9 +772,12 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore) ->
         target = matches[0]
         final_updates = _finalize_updates(target, updates)
         updated_txn = userstore.update_transaction(user_id, target["id"], final_updates)
+        saved_updated = updated_txn or {**target, **final_updates}
+        if rag_service is not None:
+            rag_service.sync_after_update(user_id, target, saved_updated)
         return {
             "status": "updated",
-            "transaction": updated_txn or {**target, **final_updates},
+            "transaction": saved_updated,
             "previous": target,
             "message": f"Đã cập nhật giao dịch thành công."
         }
@@ -788,6 +810,8 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore) ->
 
     created = userstore.add_transaction(user_id, txn)
     saved_txn = created or txn
+    if rag_service is not None:
+        rag_service.sync_after_create(user_id, saved_txn)
 
     formatted_amount = f"{abs(saved_txn['amount']):,.0f}".replace(",", ".")
     return {
@@ -797,7 +821,7 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore) ->
     }
 
 
-def handle_coach(user_id: str, ai_client, userstore) -> dict:
+def handle_coach(user_id: str, ai_client, userstore, rag_service=None) -> dict:
     """Generate budget insights based on the user's spending data."""
     from datetime import datetime, timezone
     import json
@@ -830,6 +854,21 @@ def handle_coach(user_id: str, ai_client, userstore) -> dict:
             
     chartData = [{"name": k, "value": v} for k, v in curr_totals.items()]
     chartData = sorted(chartData, key=lambda x: x["value"], reverse=True)
+
+    if rag_service is not None:
+        coach_payload = rag_service.generate_coach_insights(
+            user_id=user_id,
+            curr_totals=curr_totals,
+            prev_totals=prev_totals,
+            current_month_str=current_month_str,
+            prev_month_str=prev_month_str,
+        )
+        return {
+            "insights": coach_payload["insights"],
+            "suggested_caps": coach_payload["suggested_caps"],
+            "chartData": chartData,
+            "anomalies": coach_payload.get("anomalies", []),
+        }
     
     summary_text = f"Previous Month ({prev_month_str}) Spending: {prev_totals}. Current Month ({current_month_str}) Spending: {curr_totals}."
     

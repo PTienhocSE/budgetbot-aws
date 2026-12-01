@@ -39,3 +39,11 @@ def make_userstore():
     if backend == "mysql":
         return userstore.MySQLUserStore(url=config.userstore_mysql_url)
     raise ValueError(f"Unknown USERSTORE_BACKEND: {backend!r} (expected dynamodb|postgres|sqlite|documentdb|mysql)")
+
+
+def make_rag(userstore_instance):
+    if not config.rag_enabled:
+        return None
+    from src.rag.service import BudgetBotRAGService
+
+    return BudgetBotRAGService(userstore_instance)

@@ -1,0 +1,226 @@
+[
+  {
+    "id": "q01",
+    "question": "Tháng 05/2026 tôi đã chi bao nhiêu tiền cho ăn uống?",
+    "expected_period": "2026-05",
+    "expected_category": "Ăn uống",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi tiêu 4.250.000 VNĐ cho danh mục Ăn uống.",
+    "ground_truth_metric": 4250000.0
+  },
+  {
+    "id": "q02",
+    "question": "Tổng chi tiêu trong tháng 05/2026 của tôi là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Tổng chi tiêu trong tháng 05/2026 của bạn là 10.500.000 VNĐ.",
+    "ground_truth_metric": 10500000.0
+  },
+  {
+    "id": "q03",
+    "question": "Tháng 05/2026 tôi tiết kiệm được bao nhiêu tiền?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Trong tháng 05/2026, tổng thu nhập là 15.000.000 VNĐ và tổng chi là 10.500.000 VNĐ, số dư tiết kiệm của bạn là 4.500.000 VNĐ (tỷ lệ tiết kiệm 30.0%).",
+    "ground_truth_metric": 4500000.0
+  },
+  {
+    "id": "q04",
+    "question": "Khoản chi lớn nhất của tôi trong tháng 05/2026 là gì?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Khoản chi lớn nhất của bạn trong tháng 05/2026 là 3.000.000 VNĐ cho tiền thuê nhà.",
+    "ground_truth_metric": 3000000.0
+  },
+  {
+    "id": "q05",
+    "question": "Tháng 04/2026 tôi chi bao nhiêu tiền cho di chuyển và xăng xe?",
+    "expected_period": "2026-04",
+    "expected_category": "Di chuyển",
+    "ground_truth_answer": "Trong tháng 04/2026, bạn đã chi 850.000 VNĐ cho danh mục Di chuyển.",
+    "ground_truth_metric": 850000.0
+  },
+  {
+    "id": "q06",
+    "question": "So sánh chi tiêu giữa tháng 05/2026 và tháng 04/2026, tôi tiêu tăng hay giảm bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Chi tiêu tháng 05/2026 (10.500.000 VNĐ) đã tăng 1.300.000 VNĐ (tăng 14.13%) so với tháng 04/2026 (9.200.000 VNĐ).",
+    "ground_truth_metric": 1300000.0
+  },
+  {
+    "id": "q07",
+    "question": "Chi tiêu ăn uống tháng 05/2026 tăng hay giảm so với tháng 04/2026?",
+    "expected_period": "2026-05",
+    "expected_category": "Ăn uống",
+    "ground_truth_answer": "Chi tiêu ăn uống tháng 05/2026 là 4.250.000 VNĐ, tăng 450.000 VNĐ so với tháng 04/2026 (3.800.000 VNĐ).",
+    "ground_truth_metric": 450000.0
+  },
+  {
+    "id": "q08",
+    "question": "Danh mục nào chiếm tỷ trọng chi tiêu lớn nhất trong tháng 05/2026?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Danh mục chiếm tỷ trọng lớn nhất là Ăn uống với 4.250.000 VNĐ (chiếm khoảng 40.5% tổng chi tiêu).",
+    "ground_truth_metric": 40.5
+  },
+  {
+    "id": "q09",
+    "question": "Tháng 05/2026 tôi đi Grab và đổ xăng hết bao nhiêu tiền?",
+    "expected_period": "2026-05",
+    "expected_category": "Di chuyển",
+    "ground_truth_answer": "Trong tháng 05/2026, chi phí di chuyển (Grab và xăng xe) của bạn là 950.000 VNĐ.",
+    "ground_truth_metric": 950000.0
+  },
+  {
+    "id": "q10",
+    "question": "Có khoản chi tiêu nào bất thường hoặc tăng đột biến trong tháng 05/2026 không?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Hệ thống ghi nhận khoản chi bất thường là 850.000 VNĐ tại Nhà hàng Hải sản ngày 15/05/2026 trong danh mục Ăn uống, cao gấp nhiều lần mức trung bình.",
+    "ground_truth_metric": 850000.0
+  },
+  {
+    "id": "q11",
+    "question": "Tháng 04/2026 tôi đã mua sắm trên Shopee hết bao nhiêu?",
+    "expected_period": "2026-04",
+    "expected_category": "Mua sắm",
+    "ground_truth_answer": "Trong tháng 04/2026, bạn đã chi 1.200.000 VNĐ cho danh mục Mua sắm.",
+    "ground_truth_metric": 1200000.0
+  },
+  {
+    "id": "q12",
+    "question": "Hóa đơn tiền điện và tiền trọ tháng 05/2026 của tôi là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": "Hóa đơn & Nhà ở",
+    "ground_truth_answer": "Tổng chi tiêu danh mục Hóa đơn & Nhà ở trong tháng 05/2026 là 3.500.000 VNĐ (gồm 3.000.000 VNĐ tiền phòng và 500.000 VNĐ điện nước).",
+    "ground_truth_metric": 3500000.0
+  },
+  {
+    "id": "q13",
+    "question": "Tháng 05/2026 tôi chi trung bình bao nhiêu tiền mỗi bữa ăn uống?",
+    "expected_period": "2026-05",
+    "expected_category": "Ăn uống",
+    "ground_truth_answer": "Bạn có 18 giao dịch ăn uống trong tháng 05/2026, trung bình khoảng 236.111 VNĐ mỗi giao dịch.",
+    "ground_truth_metric": 236111.0
+  },
+  {
+    "id": "q14",
+    "question": "Tháng 03/2026 tôi có chi tiêu nào cho du lịch không?",
+    "expected_period": "2026-03",
+    "expected_category": "Giải trí",
+    "ground_truth_answer": "Trong tháng 03/2026, hệ thống không ghi nhận giao dịch chi tiêu nào cho du lịch.",
+    "ground_truth_metric": 0.0
+  },
+  {
+    "id": "q15",
+    "question": "Tháng 05/2026 tôi chi bao nhiêu cho giải trí như xem phim, cafe?",
+    "expected_period": "2026-05",
+    "expected_category": "Giải trí",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi 600.000 VNĐ cho danh mục Giải trí.",
+    "ground_truth_metric": 600000.0
+  },
+  {
+    "id": "q16",
+    "question": "Thu nhập tháng 05/2026 của tôi từ những nguồn nào?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Tổng thu nhập tháng 05/2026 của bạn là 15.000.000 VNĐ từ lương công ty.",
+    "ground_truth_metric": 15000000.0
+  },
+  {
+    "id": "q17",
+    "question": "Tháng 04/2026 số dư tiết kiệm của tôi là bao nhiêu?",
+    "expected_period": "2026-04",
+    "expected_category": null,
+    "ground_truth_answer": "Trong tháng 04/2026, tổng thu 15.000.000 VNĐ và tổng chi 9.200.000 VNĐ, số dư tiết kiệm là 5.800.000 VNĐ.",
+    "ground_truth_metric": 5800000.0
+  },
+  {
+    "id": "q18",
+    "question": "Tháng 05/2026 tôi có chi khoản nào cho y tế và thuốc men không?",
+    "expected_period": "2026-05",
+    "expected_category": "Y tế & Sức khỏe",
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã chi 200.000 VNĐ mua thuốc tại nhà thuốc.",
+    "ground_truth_metric": 200000.0
+  },
+  {
+    "id": "q19",
+    "question": "Tổng số lượng giao dịch chi tiêu trong tháng 05/2026 là bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": null,
+    "ground_truth_answer": "Trong tháng 05/2026, bạn đã thực hiện tổng cộng 26 giao dịch chi tiêu.",
+    "ground_truth_metric": 26.0
+  },
+  {
+    "id": "q20",
+    "question": "Tháng 01/2025 tôi chi tiêu bao nhiêu?",
+    "expected_period": "2025-01",
+    "expected_category": null,
+    "ground_truth_answer": "Hệ thống không ghi nhận bất kỳ dữ liệu chi tiêu nào trong tháng 01/2025.",
+    "ground_truth_metric": 0.0
+  },
+  {
+    "id": "q21",
+    "question": "2 tháng gần nhất tôi đã chi tiêu tổng cộng bao nhiêu tiền?",
+    "expected_period": "LAST-2M",
+    "expected_category": null,
+    "ground_truth_answer": "Trong 2 tháng gần nhất (04/2026 - 05/2026), tổng chi tiêu của bạn là 19.700.000 VNĐ.",
+    "ground_truth_metric": 19700000.0
+  },
+  {
+    "id": "q22",
+    "question": "Trong 2 tháng gần nhất tôi chi bao nhiêu tiền cho ăn uống?",
+    "expected_period": "LAST-2M",
+    "expected_category": "Ăn uống",
+    "ground_truth_answer": "Trong 2 tháng gần nhất, tổng chi tiêu danh mục Ăn uống của bạn là 8.050.000 VNĐ.",
+    "ground_truth_metric": 8050000.0
+  },
+  {
+    "id": "q23",
+    "question": "Quý 2/2026 tổng chi tiêu hóa đơn và tiền nhà của tôi là bao nhiêu?",
+    "expected_period": "2026-Q2",
+    "expected_category": "Hóa đơn & Nhà ở",
+    "ground_truth_answer": "Trong Quý 2/2026, tổng chi tiêu danh mục Hóa đơn & Nhà ở của bạn là 6.500.000 VNĐ.",
+    "ground_truth_metric": 6500000.0
+  },
+  {
+    "id": "q24",
+    "question": "Tháng 05/2026 tôi đi grab và ăn uống hết tổng cộng bao nhiêu tiền?",
+    "expected_period": "2026-05",
+    "expected_category": "Ăn uống",
+    "ground_truth_answer": "Trong tháng 05/2026, tổng chi tiêu cho Ăn uống và Di chuyển của bạn là 5.200.000 VNĐ.",
+    "ground_truth_metric": 5200000.0
+  },
+  {
+    "id": "q25",
+    "question": "So sánh chi phí di chuyển tháng 05/2026 với tháng 04/2026, tăng hay giảm bao nhiêu?",
+    "expected_period": "2026-05",
+    "expected_category": "Di chuyển",
+    "ground_truth_answer": "Chi phí di chuyển tháng 05/2026 (950.000 VNĐ) tăng 100.000 VNĐ (tăng 11.76%) so với tháng 04/2026 (850.000 VNĐ).",
+    "ground_truth_metric": 100000.0
+  },
+  {
+    "id": "q26",
+    "question": "So sánh tiền nhà và hóa đơn tháng này so với tháng trước?",
+    "expected_period": "2026-05",
+    "expected_category": "Hóa đơn & Nhà ở",
+    "ground_truth_answer": "Chi phí Hóa đơn & Nhà ở tháng 05/2026 (3.500.000 VNĐ) tăng 500.000 VNĐ so với tháng 04/2026 (3.000.000 VNĐ).",
+    "ground_truth_metric": 500000.0
+  },
+  {
+    "id": "q27",
+    "question": "Tỷ lệ tiết kiệm tháng 04/2026 của tôi là bao nhiêu phần trăm?",
+    "expected_period": "2026-04",
+    "expected_category": null,
+    "ground_truth_answer": "Tỷ lệ tiết kiệm tháng 04/2026 của bạn là 38.67% trên tổng thu nhập 15.000.000 VNĐ.",
+    "ground_truth_metric": 38.67
+  },
+  {
+    "id": "q28",
+    "question": "Năm 2026 tổng thu nhập của tôi là bao nhiêu?",
+    "expected_period": "2026",
+    "expected_category": null,
+    "ground_truth_answer": "Tổng thu nhập ghi nhận trong năm 2026 của bạn là 30.000.000 VNĐ.",
+    "ground_truth_metric": 30000000.0
+  }
+]
