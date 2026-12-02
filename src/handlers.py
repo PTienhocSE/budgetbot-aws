@@ -941,7 +941,7 @@ def handle_coach_simulate_purchase(
     )
 
 
-def handle_coach(user_id: str, ai_client, userstore) -> dict:
+def handle_coach(user_id: str, ai_client, userstore, rag_service=None) -> dict:
     """Generate budget insights based on the user's spending data, income, caps, forecast, and goals."""
     from datetime import datetime, timezone
     import json
@@ -992,11 +992,25 @@ def handle_coach(user_id: str, ai_client, userstore) -> dict:
             "suggested_caps": coach_payload["suggested_caps"],
             "chartData": chartData,
             "anomalies": coach_payload.get("anomalies", []),
+            "generated_at": now.isoformat(),
         }
-    
-    summary_text = f"Previous Month ({prev_month_str}) Spending: {prev_totals}. Current Month ({current_month_str}) Spending: {curr_totals}."
-    
-    prompt = f"""Analyze the user's financial data and provide financial insights and budget cap suggestions. 
+
+    caps = caps_store.get_caps(user_id)
+    goals = goals_store.list_goals(user_id)
+    forecast = advisor.build_forecast(user_id=user_id, userstore=userstore, caps=caps, month=current_month_str)
+
+    summary_text = (
+        f"Previous Month ({prev_month_str}) Spending: {prev_totals}. "
+        f"Current Month ({current_month_str}) Income: {curr_income}. "
+        f"Current Month Spending: {curr_totals}. "
+        f"Projected End-of-Month Expense: {forecast['projected_expense']}, Projected Net: {forecast['projected_net']}. "
+        f"Active Budget Caps: {caps}. "
+        f"At-Risk/Exceeded Caps: {[c for c in forecast['cap_forecasts'] if c['status'] in ('exceeded', 'at_risk', 'warning')]}. "
+        f"Recurring Spending Leaks: {forecast['recurring_leaks'][:3]}. "
+        f"Active Savings Goals: {goals[:3]}."
+    )
+
+    prompt = f"""Analyze the user's financial data and provide financial insights and budget cap suggestions.
 Data Summary: {summary_text}
 
 Guidelines:

@@ -361,7 +361,7 @@ def update_transaction(
             original_category=existing.get("category"),
         )
     if rag_service is not None:
-        rag_service.sync_after_update(user_id, before, result)
+        rag_service.sync_after_update(user_id, existing, result)
     return {"status": "updated", "transaction": result}
 
 
