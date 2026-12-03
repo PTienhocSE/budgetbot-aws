@@ -107,72 +107,93 @@ def _decimal_to_float(item: dict) -> dict:
 
 
 class PostgresUserStore:
-    def __init__(self, url: str):
+    def __init__(self, url: str, minconn: int = 1, maxconn: int = 10):
         try:
             import psycopg2
+            from psycopg2 import pool as pg_pool
         except ImportError:
             raise ImportError("psycopg2 not installed. Run: pip install psycopg2-binary")
         if not url:
             raise ValueError("USERSTORE_POSTGRES_URL must be set for Postgres backend")
         self.url = url
-        self.conn = psycopg2.connect(url)
-        self.conn.autocommit = True
+        self._psycopg2 = psycopg2
+        self._pool = pg_pool.ThreadedConnectionPool(minconn=minconn, maxconn=maxconn, dsn=url)
         self._init_schema()
 
-    def _get_conn(self):
-        try:
-            if self.conn is None or self.conn.closed != 0:
-                import psycopg2
-                self.conn = psycopg2.connect(self.url)
-                self.conn.autocommit = True
-        except Exception:
-            import psycopg2
-            self.conn = psycopg2.connect(self.url)
-            self.conn.autocommit = True
-        return self.conn
+    def connection(self):
+        """Thread-safe context manager borrowing a healthy autocommit connection from the pool."""
+        from contextlib import contextmanager
+
+        @contextmanager
+        def _borrow():
+            conn = self._pool.getconn()
+            broken = False
+            try:
+                if conn.closed != 0:
+                    broken = True
+                    self._pool.putconn(conn, close=True)
+                    conn = self._pool.getconn()
+                    broken = False
+                conn.autocommit = True
+                yield conn
+            except (self._psycopg2.OperationalError, self._psycopg2.InterfaceError):
+                broken = True
+                raise
+            finally:
+                try:
+                    self._pool.putconn(conn, close=broken or conn.closed != 0)
+                except Exception:
+                    pass
+
+        return _borrow()
+
+    def close(self) -> None:
+        if getattr(self, "_pool", None) is not None:
+            self._pool.closeall()
 
     def _init_schema(self):
-        with self._get_conn().cursor() as cur:
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS users (
-                    id VARCHAR(64) PRIMARY KEY,
-                    username VARCHAR(100) UNIQUE NOT NULL,
-                    full_name VARCHAR(255) NOT NULL,
-                    password_hash VARCHAR(255) NOT NULL,
-                    email VARCHAR(255) UNIQUE,
-                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS users (
+                        id VARCHAR(64) PRIMARY KEY,
+                        username VARCHAR(100) UNIQUE NOT NULL,
+                        full_name VARCHAR(255) NOT NULL,
+                        password_hash VARCHAR(255) NOT NULL,
+                        email VARCHAR(255) UNIQUE,
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
 
-                CREATE TABLE IF NOT EXISTS transactions (
-                    id BIGSERIAL PRIMARY KEY,
-                    user_id VARCHAR(64) NOT NULL,
-                    txn_date DATE NOT NULL,
-                    description TEXT NOT NULL,
-                    amount NUMERIC(14,2) NOT NULL,
-                    category VARCHAR(50) NOT NULL DEFAULT 'Other',
-                    confidence VARCHAR(20) DEFAULT 'high',
-                    engine VARCHAR(50) DEFAULT 'nlp_linear_svc',
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                );
-                CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, txn_date);
-                CREATE INDEX IF NOT EXISTS idx_transactions_user_category ON transactions(user_id, category);
+                    CREATE TABLE IF NOT EXISTS transactions (
+                        id BIGSERIAL PRIMARY KEY,
+                        user_id VARCHAR(64) NOT NULL,
+                        txn_date DATE NOT NULL,
+                        description TEXT NOT NULL,
+                        amount NUMERIC(14,2) NOT NULL,
+                        category VARCHAR(50) NOT NULL DEFAULT 'Other',
+                        confidence VARCHAR(20) DEFAULT 'high',
+                        engine VARCHAR(50) DEFAULT 'nlp_linear_svc',
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, txn_date);
+                    CREATE INDEX IF NOT EXISTS idx_transactions_user_category ON transactions(user_id, category);
 
-                CREATE TABLE IF NOT EXISTS budget_caps (
-                    id BIGSERIAL PRIMARY KEY,
-                    user_id VARCHAR(64) NOT NULL,
-                    category VARCHAR(50) NOT NULL,
-                    amount NUMERIC(14,2) NOT NULL CHECK (amount >= 0),
-                    month VARCHAR(7),
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    CONSTRAINT uq_budget_caps_user_category UNIQUE (user_id, category)
-                );
-                CREATE INDEX IF NOT EXISTS idx_budget_caps_user ON budget_caps(user_id);
-            """)
+                    CREATE TABLE IF NOT EXISTS budget_caps (
+                        id BIGSERIAL PRIMARY KEY,
+                        user_id VARCHAR(64) NOT NULL,
+                        category VARCHAR(50) NOT NULL,
+                        amount NUMERIC(14,2) NOT NULL CHECK (amount >= 0),
+                        month VARCHAR(7),
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        CONSTRAINT uq_budget_caps_user_category UNIQUE (user_id, category)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_budget_caps_user ON budget_caps(user_id);
+                """)
 
     def add_transaction(self, user_id: str, txn: dict) -> dict:
         date_val = txn.get("date") or txn.get("txn_date")
@@ -189,22 +210,23 @@ class PostgresUserStore:
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             RETURNING id, txn_date, description, amount, category, confidence, engine, created_at, updated_at
         """
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, (user_id, date_val, description, amount, category, confidence, engine))
-            r = cur.fetchone()
-            item = {
-                "id": r[0],
-                "date": str(r[1]),
-                "description": r[2],
-                "amount": float(r[3]),
-                "category": r[4],
-                "confidence": r[5],
-                "engine": r[6],
-                "created_at": r[7].isoformat() if hasattr(r[7], "isoformat") else str(r[7]),
-                "updated_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
-            }
-            txn["id"] = item["id"]
-            return item
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (user_id, date_val, description, amount, category, confidence, engine))
+                r = cur.fetchone()
+                item = {
+                    "id": r[0],
+                    "date": str(r[1]),
+                    "description": r[2],
+                    "amount": float(r[3]),
+                    "category": r[4],
+                    "confidence": r[5],
+                    "engine": r[6],
+                    "created_at": r[7].isoformat() if hasattr(r[7], "isoformat") else str(r[7]),
+                    "updated_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
+                }
+                txn["id"] = item["id"]
+                return item
 
     def get_transaction(self, user_id: str, transaction_id: str | int) -> dict | None:
         try:
@@ -216,22 +238,23 @@ class PostgresUserStore:
             FROM transactions
             WHERE user_id = %s AND id = %s
         """
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, (user_id, tid))
-            r = cur.fetchone()
-            if not r:
-                return None
-            return {
-                "id": r[0],
-                "date": str(r[1]),
-                "description": r[2],
-                "amount": float(r[3]),
-                "category": r[4],
-                "confidence": r[5],
-                "engine": r[6],
-                "created_at": r[7].isoformat() if hasattr(r[7], "isoformat") else str(r[7]),
-                "updated_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
-            }
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (user_id, tid))
+                r = cur.fetchone()
+                if not r:
+                    return None
+                return {
+                    "id": r[0],
+                    "date": str(r[1]),
+                    "description": r[2],
+                    "amount": float(r[3]),
+                    "category": r[4],
+                    "confidence": r[5],
+                    "engine": r[6],
+                    "created_at": r[7].isoformat() if hasattr(r[7], "isoformat") else str(r[7]),
+                    "updated_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
+                }
 
     def count_transactions(
         self,
@@ -257,10 +280,11 @@ class PostgresUserStore:
             sql += " AND (LOWER(description) LIKE LOWER(%s) OR LOWER(category) LIKE LOWER(%s))"
             like_val = f"%{search.strip()}%"
             params.extend([like_val, like_val])
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, params)
-            r = cur.fetchone()
-            return int(r[0]) if r else 0
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                r = cur.fetchone()
+                return int(r[0]) if r else 0
 
     def list_transactions(
         self,
@@ -300,22 +324,23 @@ class PostgresUserStore:
             sql += " OFFSET %s"
             params.append(offset)
 
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, params)
-            return [
-                {
-                    "id": r[0],
-                    "date": str(r[1]),
-                    "description": r[2],
-                    "amount": float(r[3]),
-                    "category": r[4],
-                    "confidence": r[5],
-                    "engine": r[6],
-                    "created_at": r[7].isoformat() if hasattr(r[7], "isoformat") else str(r[7]),
-                    "updated_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
-                }
-                for r in cur.fetchall()
-            ]
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return [
+                    {
+                        "id": r[0],
+                        "date": str(r[1]),
+                        "description": r[2],
+                        "amount": float(r[3]),
+                        "category": r[4],
+                        "confidence": r[5],
+                        "engine": r[6],
+                        "created_at": r[7].isoformat() if hasattr(r[7], "isoformat") else str(r[7]),
+                        "updated_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
+                    }
+                    for r in cur.fetchall()
+                ]
 
     def summary(self, user_id: str, month: str | None = None) -> dict:
         sql = "SELECT category, SUM(amount), COUNT(*) FROM transactions WHERE user_id = %s"
@@ -329,9 +354,10 @@ class PostgresUserStore:
                 sql += " AND to_char(txn_date, 'YYYY-MM') = %s"
             params.append(month)
         sql += " GROUP BY category"
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, params)
-            return {r[0]: {"total": float(r[1]), "count": int(r[2])} for r in cur.fetchall()}
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return {r[0]: {"total": float(r[1]), "count": int(r[2])} for r in cur.fetchall()}
 
     def update_transaction(self, user_id: str, transaction_id: str | int, updates: dict) -> dict:
         if not updates:
@@ -372,21 +398,22 @@ class PostgresUserStore:
             WHERE user_id = %s AND id = %s
             RETURNING id, txn_date, description, amount, category, confidence, engine, created_at, updated_at
         """
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, params)
-            r = cur.fetchone()
-            if r:
-                return {
-                    "id": r[0],
-                    "date": str(r[1]),
-                    "description": r[2],
-                    "amount": float(r[3]),
-                    "category": r[4],
-                    "confidence": r[5],
-                    "engine": r[6],
-                    "created_at": r[7].isoformat() if hasattr(r[7], "isoformat") else str(r[7]),
-                    "updated_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
-                }
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                r = cur.fetchone()
+                if r:
+                    return {
+                        "id": r[0],
+                        "date": str(r[1]),
+                        "description": r[2],
+                        "amount": float(r[3]),
+                        "category": r[4],
+                        "confidence": r[5],
+                        "engine": r[6],
+                        "created_at": r[7].isoformat() if hasattr(r[7], "isoformat") else str(r[7]),
+                        "updated_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
+                    }
         return {}
 
     def delete_transaction(self, user_id: str, transaction_id: str | int) -> bool:
@@ -394,9 +421,10 @@ class PostgresUserStore:
             tid = int(transaction_id)
         except (ValueError, TypeError):
             return False
-        with self._get_conn().cursor() as cur:
-            cur.execute("DELETE FROM transactions WHERE user_id = %s AND id = %s", (user_id, tid))
-            return cur.rowcount > 0
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM transactions WHERE user_id = %s AND id = %s", (user_id, tid))
+                return cur.rowcount > 0
 
 
 class SQLiteUserStore:

@@ -35,9 +35,12 @@ class Config:
     storage_bucket: str = _env("STORAGE_BUCKET", "")
     storage_local_dir: str = _env("STORAGE_LOCAL_DIR", "./_data/uploads")
 
-    userstore_backend: str = _env("USERSTORE_BACKEND", "sqlite")
+    userstore_backend: str = _env("USERSTORE_BACKEND", "postgres")
     userstore_table: str = _env("USERSTORE_TABLE", "")
-    userstore_postgres_url: str = _env("USERSTORE_POSTGRES_URL", "")
+    userstore_postgres_url: str = _env(
+        "USERSTORE_POSTGRES_URL",
+        "postgresql://postgres:postgres@localhost:5432/budgetbot",
+    )
     userstore_sqlite_path: str = _env("USERSTORE_SQLITE_PATH", "./_data/transactions.db")
 
     default_user_id: str = _env("DEFAULT_USER_ID", "test-user-001")
