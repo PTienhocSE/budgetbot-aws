@@ -24,9 +24,9 @@ _CACHED_CLASSIFIER = None
 CONFIDENCE_HIGH_THRESHOLD = 0.70
 CONFIDENCE_MEDIUM_THRESHOLD = 0.45
 
-# Food intent pattern to disambiguate street food / snacks / meals (e.g. mua xôi, ck 5k tiền xôi, tiền nhậu, bữa lẩu)
+# Food intent pattern to disambiguate street food / snacks / meals (e.g. mua xôi, ck 5k tiền xôi, tiền nhậu, bữa lẩu, uống cf)
 FOOD_INTENT_PATTERN = re.compile(
-    r"\b(xôi|xoi|bánh mì|banh mi|bún chả|bun cha|cơm tấm|com tam|phở|pho\s+bo|pho\s+ga|quan\s+pho|an\s+pho|hủ tiếu|hu tieu|bánh cuốn|banh cuon|trà sữa|tra sua|trà đá|tra da|ăn sáng|an sang|ăn trưa|an trua|ăn tối|an toi|tiền ăn|tien an|bún bò|bun bo|cơm trưa|com trua|bữa lẩu|bua lau|tiền lẩu|tien lau|đi nhậu|di nhau|tiền nhậu|tien nhau|bữa nhậu|bua nhau|nhậu|ăn vặt|an vat)\b",
+    r"\b(xôi|xoi|bánh mì|banh mi|bún chả|bun cha|cơm tấm|com tam|phở|pho\s+bo|pho\s+ga|quan\s+pho|an\s+pho|hủ tiếu|hu tieu|bánh cuốn|banh cuon|trà sữa|tra sua|trà đá|tra da|cà phê|ca phe|cafe|coffee|cf|caphe|ăn sáng|an sang|ăn trưa|an trua|ăn tối|an toi|tiền ăn|tien an|bún bò|bun bo|cơm trưa|com trua|bữa lẩu|bua lau|tiền lẩu|tien lau|đi nhậu|di nhau|tiền nhậu|tien nhau|bữa nhậu|bua nhau|nhậu|ăn vặt|an vat)\b",
     re.I,
 )
 
@@ -58,7 +58,7 @@ FALLBACK_KEYWORDS = {
         "microsoft 365", "thuê bao", "thue bao", "gia hạn"
     ],
     "Food": [
-        "restaurant", "cafe", "coffee", "starbucks", "highlands", "phở", "pho", "food",
+        "restaurant", "cafe", "coffee", "cf", "caphe", "starbucks", "highlands", "phở", "pho", "food",
         "grab food", "shopee food", "lunch", "dinner", "bakery", "cà phê", "ca phe",
         "cơm", "com", "bún", "bun", "ăn uống", "an uong", "quán ăn", "quan an",
         "nhà hàng", "nha hang", "trà sữa", "tra sua", "phúc long", "phuc long",

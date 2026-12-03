@@ -15,6 +15,54 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _prepare_override_entry(
+    description: str,
+    corrected_category: str,
+    original_category: str | None = None,
+) -> tuple[str, str, str, str | None] | None:
+    """Validate and normalize a description/category pair for personal override storage."""
+    raw_desc = (description or "").strip()
+    target_cat = (corrected_category or "").strip()
+    if not raw_desc or not target_cat or target_cat.lower() in ("uncategorized", "none"):
+        return None
+    from src.nlp.preprocessor import normalize_override_key
+
+    norm_key = normalize_override_key(raw_desc)
+    if not norm_key:
+        return None
+    orig_cat = original_category.strip() if isinstance(original_category, str) and original_category.strip() else None
+    return norm_key, raw_desc, target_cat, orig_cat
+
+
+def _lookup_override_key(description: str) -> str:
+    """Compute normalized override lookup key from a transaction description."""
+    from src.nlp.preprocessor import normalize_override_key
+
+    return normalize_override_key(description or "")
+
+
+class _DefaultOverrideMixin:
+    """Default no-op personal category override hooks for stores without override tables."""
+
+    def save_category_override(
+        self,
+        user_id: str,
+        description: str,
+        corrected_category: str,
+        original_category: str | None = None,
+    ) -> dict | None:
+        return None
+
+    def lookup_category_override(self, user_id: str, description: str) -> dict | None:
+        return None
+
+    def list_category_overrides(self, user_id: str) -> list[dict]:
+        return []
+
+    def delete_category_override(self, user_id: str, override_id: str | int) -> bool:
+        return False
+
+
 class DynamoDBUserStore:
     """PK=user_id, SK=TXN#<date>#<id>. Aggregations require Scan or GSI — accept the trade-off."""
 
@@ -98,6 +146,85 @@ class DynamoDBUserStore:
     def delete_transaction(self, user_id: str, transaction_id: str) -> bool:
         """Delete a transaction by its SK."""
         resp = self.table.delete_item(Key={"PK": user_id, "SK": transaction_id}, ReturnValues="ALL_OLD")
+        return bool(resp.get("Attributes"))
+
+    def save_category_override(
+        self,
+        user_id: str,
+        description: str,
+        corrected_category: str,
+        original_category: str | None = None,
+    ) -> dict | None:
+        prepared = _prepare_override_entry(description, corrected_category, original_category)
+        if not prepared:
+            return None
+        norm_key, raw_desc, target_cat, orig_cat = prepared
+        sk = f"OVERRIDE#{norm_key}"
+        now = _now()
+        existing = self.table.get_item(Key={"PK": user_id, "SK": sk}).get("Item")
+        hit_count = int(existing.get("hit_count", 0)) + 1 if existing else 1
+        item = {
+            "PK": user_id,
+            "SK": sk,
+            "normalized_desc": norm_key,
+            "raw_description": raw_desc,
+            "original_category": orig_cat or (existing.get("original_category") if existing else None),
+            "corrected_category": target_cat,
+            "hit_count": hit_count,
+            "created_at": existing.get("created_at", now) if existing else now,
+            "updated_at": now,
+        }
+        self.table.put_item(Item=item)
+        return {
+            "id": sk,
+            "normalized_desc": norm_key,
+            "raw_description": raw_desc,
+            "original_category": item["original_category"],
+            "category": target_cat,
+            "hit_count": hit_count,
+            "updated_at": now,
+        }
+
+    def lookup_category_override(self, user_id: str, description: str) -> dict | None:
+        norm_key = _lookup_override_key(description)
+        if not norm_key:
+            return None
+        sk = f"OVERRIDE#{norm_key}"
+        item = self.table.get_item(Key={"PK": user_id, "SK": sk}).get("Item")
+        if not item:
+            return None
+        d = _decimal_to_float(item)
+        return {
+            "id": d.get("SK"),
+            "normalized_desc": d.get("normalized_desc"),
+            "raw_description": d.get("raw_description"),
+            "original_category": d.get("original_category"),
+            "category": d.get("corrected_category"),
+            "hit_count": int(d.get("hit_count", 1)),
+            "updated_at": d.get("updated_at"),
+        }
+
+    def list_category_overrides(self, user_id: str) -> list[dict]:
+        resp = self.table.query(
+            KeyConditionExpression="PK = :u AND begins_with(SK, :p)",
+            ExpressionAttributeValues={":u": user_id, ":p": "OVERRIDE#"},
+        )
+        items = []
+        for raw in resp.get("Items", []):
+            d = _decimal_to_float(raw)
+            items.append({
+                "id": d.get("SK"),
+                "normalized_desc": d.get("normalized_desc"),
+                "raw_description": d.get("raw_description"),
+                "original_category": d.get("original_category"),
+                "category": d.get("corrected_category"),
+                "hit_count": int(d.get("hit_count", 1)),
+                "updated_at": d.get("updated_at"),
+            })
+        return items
+
+    def delete_category_override(self, user_id: str, override_id: str | int) -> bool:
+        resp = self.table.delete_item(Key={"PK": user_id, "SK": str(override_id)}, ReturnValues="ALL_OLD")
         return bool(resp.get("Attributes"))
 
 
@@ -426,6 +553,100 @@ class PostgresUserStore:
                 cur.execute("DELETE FROM transactions WHERE user_id = %s AND id = %s", (user_id, tid))
                 return cur.rowcount > 0
 
+    def save_category_override(
+        self,
+        user_id: str,
+        description: str,
+        corrected_category: str,
+        original_category: str | None = None,
+    ) -> dict | None:
+        prepared = _prepare_override_entry(description, corrected_category, original_category)
+        if not prepared:
+            return None
+        norm_key, raw_desc, target_cat, orig_cat = prepared
+        sql = """
+            INSERT INTO user_category_overrides
+                (user_id, normalized_desc, raw_description, original_category, corrected_category, hit_count)
+            VALUES (%s, %s, %s, %s, %s, 1)
+            ON CONFLICT (user_id, normalized_desc)
+            DO UPDATE SET
+                raw_description = EXCLUDED.raw_description,
+                original_category = COALESCE(EXCLUDED.original_category, user_category_overrides.original_category),
+                corrected_category = EXCLUDED.corrected_category,
+                hit_count = user_category_overrides.hit_count + 1,
+                updated_at = NOW()
+            RETURNING id, normalized_desc, raw_description, original_category, corrected_category, hit_count, updated_at
+        """
+        with self._get_conn().cursor() as cur:
+            cur.execute(sql, (user_id, norm_key, raw_desc, orig_cat, target_cat))
+            r = cur.fetchone()
+            if not r:
+                return None
+            return {
+                "id": r[0],
+                "normalized_desc": r[1],
+                "raw_description": r[2],
+                "original_category": r[3],
+                "category": r[4],
+                "hit_count": int(r[5]),
+                "updated_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
+            }
+
+    def lookup_category_override(self, user_id: str, description: str) -> dict | None:
+        norm_key = _lookup_override_key(description)
+        if not norm_key:
+            return None
+        sql = """
+            SELECT id, normalized_desc, raw_description, original_category, corrected_category, hit_count, updated_at
+            FROM user_category_overrides
+            WHERE user_id = %s AND normalized_desc = %s
+        """
+        with self._get_conn().cursor() as cur:
+            cur.execute(sql, (user_id, norm_key))
+            r = cur.fetchone()
+            if not r:
+                return None
+            return {
+                "id": r[0],
+                "normalized_desc": r[1],
+                "raw_description": r[2],
+                "original_category": r[3],
+                "category": r[4],
+                "hit_count": int(r[5]),
+                "updated_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
+            }
+
+    def list_category_overrides(self, user_id: str) -> list[dict]:
+        sql = """
+            SELECT id, normalized_desc, raw_description, original_category, corrected_category, hit_count, updated_at
+            FROM user_category_overrides
+            WHERE user_id = %s
+            ORDER BY updated_at DESC, id DESC
+        """
+        with self._get_conn().cursor() as cur:
+            cur.execute(sql, (user_id,))
+            return [
+                {
+                    "id": r[0],
+                    "normalized_desc": r[1],
+                    "raw_description": r[2],
+                    "original_category": r[3],
+                    "category": r[4],
+                    "hit_count": int(r[5]),
+                    "updated_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
+                }
+                for r in cur.fetchall()
+            ]
+
+    def delete_category_override(self, user_id: str, override_id: str | int) -> bool:
+        try:
+            oid = int(override_id)
+        except (ValueError, TypeError):
+            return False
+        with self._get_conn().cursor() as cur:
+            cur.execute("DELETE FROM user_category_overrides WHERE user_id = %s AND id = %s", (user_id, oid))
+            return cur.rowcount > 0
+
 
 class SQLiteUserStore:
     def __init__(self, db_path: str):
@@ -450,6 +671,20 @@ class SQLiteUserStore:
             );
             CREATE INDEX IF NOT EXISTS txn_user_date_idx ON transactions(user_id, txn_date);
             CREATE INDEX IF NOT EXISTS txn_user_cat_idx ON transactions(user_id, category);
+
+            CREATE TABLE IF NOT EXISTS user_category_overrides (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                normalized_desc TEXT NOT NULL,
+                raw_description TEXT NOT NULL,
+                original_category TEXT,
+                corrected_category TEXT NOT NULL,
+                hit_count INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, normalized_desc)
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_category_overrides_user ON user_category_overrides(user_id);
         """)
         self.conn.commit()
 
@@ -634,6 +869,88 @@ class SQLiteUserStore:
         self.conn.commit()
         return cur.rowcount > 0
 
+    def save_category_override(
+        self,
+        user_id: str,
+        description: str,
+        corrected_category: str,
+        original_category: str | None = None,
+    ) -> dict | None:
+        prepared = _prepare_override_entry(description, corrected_category, original_category)
+        if not prepared:
+            return None
+        norm_key, raw_desc, target_cat, orig_cat = prepared
+        self.conn.execute(
+            """
+            INSERT INTO user_category_overrides
+                (user_id, normalized_desc, raw_description, original_category, corrected_category, hit_count)
+            VALUES (?, ?, ?, ?, ?, 1)
+            ON CONFLICT(user_id, normalized_desc)
+            DO UPDATE SET
+                raw_description = excluded.raw_description,
+                original_category = COALESCE(excluded.original_category, user_category_overrides.original_category),
+                corrected_category = excluded.corrected_category,
+                hit_count = user_category_overrides.hit_count + 1,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (user_id, norm_key, raw_desc, orig_cat, target_cat),
+        )
+        self.conn.commit()
+        return self.lookup_category_override(user_id, description)
+
+    def lookup_category_override(self, user_id: str, description: str) -> dict | None:
+        norm_key = _lookup_override_key(description)
+        if not norm_key:
+            return None
+        cur = self.conn.execute(
+            "SELECT id, normalized_desc, raw_description, original_category, corrected_category, hit_count, updated_at "
+            "FROM user_category_overrides WHERE user_id = ? AND normalized_desc = ?",
+            (user_id, norm_key),
+        )
+        r = cur.fetchone()
+        if not r:
+            return None
+        return {
+            "id": r[0],
+            "normalized_desc": r[1],
+            "raw_description": r[2],
+            "original_category": r[3],
+            "category": r[4],
+            "hit_count": int(r[5]),
+            "updated_at": str(r[6]),
+        }
+
+    def list_category_overrides(self, user_id: str) -> list[dict]:
+        cur = self.conn.execute(
+            "SELECT id, normalized_desc, raw_description, original_category, corrected_category, hit_count, updated_at "
+            "FROM user_category_overrides WHERE user_id = ? ORDER BY updated_at DESC, id DESC",
+            (user_id,),
+        )
+        return [
+            {
+                "id": r[0],
+                "normalized_desc": r[1],
+                "raw_description": r[2],
+                "original_category": r[3],
+                "category": r[4],
+                "hit_count": int(r[5]),
+                "updated_at": str(r[6]),
+            }
+            for r in cur.fetchall()
+        ]
+
+    def delete_category_override(self, user_id: str, override_id: str | int) -> bool:
+        try:
+            oid = int(override_id)
+        except (ValueError, TypeError):
+            return False
+        cur = self.conn.execute(
+            "DELETE FROM user_category_overrides WHERE user_id = ? AND id = ?",
+            (user_id, oid),
+        )
+        self.conn.commit()
+        return cur.rowcount > 0
+
 
 def _aggregate(rows: list) -> dict:
     agg: dict = defaultdict(lambda: {"total": 0.0, "count": 0})
@@ -644,7 +961,7 @@ def _aggregate(rows: list) -> dict:
     return {k: v for k, v in agg.items()}
 
 
-class DocumentDBUserStore:
+class DocumentDBUserStore(_DefaultOverrideMixin):
     """MongoDB-compatible transactions store. AWS DocumentDB / MongoDB Atlas."""
 
     def __init__(self, url: str, db_name: str = "budgetbot", tls_ca_file: str = ""):
@@ -706,7 +1023,7 @@ class DocumentDBUserStore:
         return _aggregate(self.list_transactions(user_id, month))
 
 
-class MySQLUserStore:
+class MySQLUserStore(_DefaultOverrideMixin):
     """RDS MySQL / Aurora MySQL adapter. Schema mirrors PostgresUserStore."""
 
     def __init__(self, url: str):

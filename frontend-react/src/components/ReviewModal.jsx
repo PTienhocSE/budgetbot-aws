@@ -75,7 +75,12 @@ function ReviewModal() {
   const handleReviewCategoryChange = (originalIndex, newCat) => {
     setReviewTransactions(prev => {
       const updated = [...prev];
-      const item = { ...updated[originalIndex], category: newCat };
+      const prevItem = updated[originalIndex];
+      const item = {
+        ...prevItem,
+        originalCategory: prevItem.originalCategory ?? prevItem.category,
+        category: newCat,
+      };
       
       // Auto-adjust amount sign: Income is positive, standard expense is negative
       if (newCat === 'Income') {
@@ -113,6 +118,9 @@ function ReviewModal() {
           category: rest.category || 'Other',
           confidence: 'high', // Once human reviewed and confirmed, confidence is verified high
           engine: 'user_confirmed',
+          ...(rest.originalCategory && rest.originalCategory !== rest.category
+            ? { original_category: rest.originalCategory }
+            : {}),
         };
       });
 
