@@ -179,20 +179,26 @@ class BudgetBotDatabaseAdapter(DatabaseAdapter):
             params.extend(c.lower() for c in target_cats)
         sql += " ORDER BY txn_date DESC, id DESC"
 
-        with self.userstore._get_conn().cursor() as cur:
-            cur.execute(sql, params)
-            return [
-                {
-                    "id": r[0],
-                    "date": str(r[1]),
-                    "description": r[2],
-                    "amount": float(r[3]),
-                    "category": r[4],
-                    "confidence": r[5],
-                    "engine": r[6],
-                }
-                for r in cur.fetchall()
-            ]
+        def _fetch(conn: Any) -> List[Dict[str, Any]]:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return [
+                    {
+                        "id": r[0],
+                        "date": str(r[1]),
+                        "description": r[2],
+                        "amount": float(r[3]),
+                        "category": r[4],
+                        "confidence": r[5],
+                        "engine": r[6],
+                    }
+                    for r in cur.fetchall()
+                ]
+
+        if hasattr(self.userstore, "connection"):
+            with self.userstore.connection() as conn:
+                return _fetch(conn)
+        return _fetch(self.userstore._get_conn())
 
     def _query_sqlite(
         self,

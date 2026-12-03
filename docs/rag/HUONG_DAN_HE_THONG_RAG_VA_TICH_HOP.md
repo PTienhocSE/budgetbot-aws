@@ -368,21 +368,22 @@ Copy-Item .env.example .env
 
 Mở file `.env` và chọn cấu hình phù hợp:
 
-#### A. Chọn Cơ sở dữ liệu (Database)
-* **Cách 1 — Chạy nhanh không cần Docker (SQLite):**
-  ```env
-  USERSTORE_BACKEND=sqlite
-  USERSTORE_SQLITE_PATH=./_data/transactions.db
-  ```
-* **Cách 2 — Chạy chuẩn PostgreSQL 15 bằng Docker:**
-  ```env
-  USERSTORE_BACKEND=postgres
-  USERSTORE_POSTGRES_URL=postgresql://postgres:postgres@localhost:5432/budgetbot
-  ```
-  Sau đó khởi động PostgreSQL (tự chạy migration tạo bảng & tài khoản mẫu `demo` / `password123`):
-  ```powershell
-  docker compose up -d
-  ```
+#### A. Cơ sở dữ liệu (PostgreSQL 15 — Mặc định)
+Hệ thống mặc định chạy **PostgreSQL 15** (`USERSTORE_BACKEND=postgres`):
+```env
+USERSTORE_BACKEND=postgres
+USERSTORE_POSTGRES_URL=postgresql://postgres:postgres@localhost:5432/budgetbot
+```
+1. Khởi động PostgreSQL bằng Docker (tự chạy migration tạo bảng & tài khoản mẫu `demo` / `password123`):
+   ```powershell
+   docker compose up -d
+   ```
+   *(Nếu dùng PostgreSQL cài trực tiếp không qua Docker, tạo database `budgetbot` rồi chạy `.\.venv\Scripts\python.exe scripts/migrate.py`.)*
+2. *(Tùy chọn)* Nếu trước đó bạn đã có dữ liệu trong `_data/transactions.db` (SQLite) và muốn chuyển toàn bộ sang PostgreSQL mà không bị trùng lặp:
+   ```powershell
+   .\.venv\Scripts\python.exe scripts/migrate_sqlite_to_postgres.py
+   ```
+*(Ghi chú: SQLite chỉ cần dùng cho bộ test offline `pytest`, hoặc khi muốn chạy tạm không có PostgreSQL bằng cách đặt `USERSTORE_BACKEND=sqlite`.)*
 
 #### B. Chọn Bộ phân loại NLP (`AI_BACKEND`)
 * `AI_BACKEND=nlp_ml`: Dùng mô hình NLP đã huấn luyện (`TF-IDF + Linear SVC`) — **khuyên dùng khi demo khóa luận**.

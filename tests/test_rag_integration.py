@@ -356,3 +356,138 @@ def test_auto_recovers_from_embedding_dimension_switch(tmp_path):
         assert res["verification_status"] == "passed"
     finally:
         store.conn.close()
+
+
+def test_sqlite_to_postgres_migration_is_idempotent(tmp_path):
+    """Verify scripts/migrate_sqlite_to_postgres.py copies users/txns/caps once and skips duplicates on rerun."""
+    import sqlite3
+    from scripts.migrate_sqlite_to_postgres import migrate_sqlite_to_postgres
+
+    sqlite_file = str(tmp_path / "src.db")
+    sconn = sqlite3.connect(sqlite_file)
+    sconn.executescript(
+        """
+        CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT UNIQUE, full_name TEXT, password_hash TEXT);
+        CREATE TABLE transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, txn_date TEXT,
+            description TEXT, amount REAL, category TEXT, confidence TEXT, engine TEXT
+        );
+        CREATE TABLE budget_caps (user_id TEXT, category TEXT, amount REAL, UNIQUE(user_id, category));
+        INSERT INTO users VALUES ('u1', 'alice', 'Alice', 'hash1');
+        INSERT INTO transactions (user_id, txn_date, description, amount, category, confidence, engine)
+        VALUES ('u1', '2026-05-01', 'Pho Bo', -50000.0, 'Food', 'high', 'nlp_linear_svc');
+        INSERT INTO transactions (user_id, txn_date, description, amount, category, confidence, engine)
+        VALUES ('u1', '2026-05-01', 'Pho Bo', -50000.0, 'Food', 'high', 'nlp_linear_svc');
+        INSERT INTO budget_caps VALUES ('u1', 'Food', 2000000.0);
+        """
+    )
+    sconn.commit()
+    sconn.close()
+
+    # In-memory fake PostgreSQL connection
+    pg_users: list[tuple] = []
+    pg_txns: list[tuple] = []
+    pg_caps: dict[tuple[str, str], float] = {}
+
+    class _FakePgCursor:
+        def __init__(self):
+            self._rows = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def execute(self, sql, params=None):
+            s = " ".join(sql.split()).lower()
+            if s.startswith("create table"):
+                self._rows = []
+            elif "select 1 from users" in s:
+                uid, uname = params
+                self._rows = [(1,)] if any(u[0] == uid or u[1] == uname for u in pg_users) else []
+            elif s.startswith("insert into users"):
+                pg_users.append(tuple(params))
+            elif "select user_id, txn_date, description, amount, category from transactions" in s:
+                self._rows = [(t[0], t[1], t[2], t[3], t[4]) for t in pg_txns]
+            elif s.startswith("insert into transactions"):
+                pg_txns.append(tuple(params))
+            elif s.startswith("insert into budget_caps"):
+                pg_caps[(params[0], params[1])] = params[2]
+
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
+
+        def fetchall(self):
+            return list(self._rows)
+
+    class _FakePgConn:
+        def cursor(self):
+            return _FakePgCursor()
+
+    fake_pg = _FakePgConn()
+    r1 = migrate_sqlite_to_postgres(sqlite_file, "postgresql://unused", pg_conn=fake_pg)
+    assert r1 == {
+        "users_inserted": 1,
+        "users_skipped": 0,
+        "transactions_inserted": 2,
+        "transactions_skipped": 0,
+        "caps_upserted": 1,
+    }
+    assert len(pg_txns) == 2  # Preserves legitimate duplicate same-day transactions
+
+    # Second run must skip existing user and both transactions cleanly
+    r2 = migrate_sqlite_to_postgres(sqlite_file, "postgresql://unused", pg_conn=fake_pg)
+    assert r2["users_inserted"] == 0 and r2["users_skipped"] == 1
+    assert r2["transactions_inserted"] == 0 and r2["transactions_skipped"] == 2
+    assert r2["caps_upserted"] == 1
+    assert len(pg_txns) == 2
+
+
+def test_postgres_userstore_connection_pool_and_db_adapter():
+    """Verify PostgresUserStore uses ThreadedConnectionPool and works with BudgetBotDatabaseAdapter."""
+    import psycopg2
+    from src.adapters.userstore import PostgresUserStore
+
+    returned: list[bool] = []
+
+    class _FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def execute(self, sql, params=None):
+            pass
+
+        def fetchall(self):
+            return [(1, "2026-05-10", "Banh mi", -35000.0, "Food", "high", "nlp_linear_svc")]
+
+    class _FakeConn:
+        closed = 0
+        autocommit = False
+
+        def cursor(self):
+            return _FakeCursor()
+
+    class _FakePool:
+        def getconn(self):
+            return _FakeConn()
+
+        def putconn(self, conn, close=False):
+            returned.append(close)
+
+        def closeall(self):
+            pass
+
+    store = PostgresUserStore.__new__(PostgresUserStore)
+    store.url = "postgresql://localhost/test"
+    store._psycopg2 = psycopg2
+    store._pool = _FakePool()
+
+    adapter = BudgetBotDatabaseAdapter(store)
+    txs = adapter.get_transactions("u1", datetime(2026, 5, 1), datetime(2026, 5, 31), category="Food")
+    assert len(txs) == 1
+    assert txs[0].amount == 35000.0 and txs[0].is_income is False
+    assert returned == [False]
