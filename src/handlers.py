@@ -482,13 +482,45 @@ def _extract_txn_parts(message: str, default_today: bool = True) -> dict:
     today = datetime.date.today()
     date_iso = today.isoformat() if default_today else None
 
-    # 1. Date extraction
-    if re.search(r"\b(hôm qua|hom qua|yesterday)\b", msg, re.I):
+    # 1. Date extraction (explicit date in message overrides default_date)
+    rel_days_match = re.search(
+        r"\b(\d{1,3})\s*(?:ngày|ngay|hôm|hom|days?)\s*(?:trước|truoc|ago)\b",
+        msg,
+        re.I,
+    )
+    vn_word_date_match = re.search(
+        r"\b(?:ngày\s+|ngay\s+)?(\d{1,2})\s*(?:tháng|thang)\s*(\d{1,2})(?:\s*(?:năm|nam)?\s*(\d{4}))?\b",
+        msg,
+        re.I,
+    )
+    if re.search(r"\b(hôm kia|hom kia|day before yesterday)\b", msg, re.I):
+        date_iso = (today - datetime.timedelta(days=2)).isoformat()
+        msg = re.sub(r"\b(hôm kia|hom kia|day before yesterday)\b", " ", msg, flags=re.I)
+    elif re.search(r"\b(hôm qua|hom qua|yesterday)\b", msg, re.I):
         date_iso = (today - datetime.timedelta(days=1)).isoformat()
         msg = re.sub(r"\b(hôm qua|hom qua|yesterday)\b", " ", msg, flags=re.I)
     elif re.search(r"\b(hôm nay|hom nay|today)\b", msg, re.I):
         date_iso = today.isoformat()
         msg = re.sub(r"\b(hôm nay|hom nay|today)\b", " ", msg, flags=re.I)
+    elif re.search(r"\b(tuần trước|tuan truoc|last week)\b", msg, re.I):
+        date_iso = (today - datetime.timedelta(days=7)).isoformat()
+        msg = re.sub(r"\b(tuần trước|tuan truoc|last week)\b", " ", msg, flags=re.I)
+    elif rel_days_match:
+        try:
+            days_ago = int(rel_days_match.group(1))
+            date_iso = (today - datetime.timedelta(days=days_ago)).isoformat()
+            msg = msg[:rel_days_match.start()] + " " + msg[rel_days_match.end():]
+        except ValueError:
+            pass
+    elif vn_word_date_match:
+        try:
+            day_v = int(vn_word_date_match.group(1))
+            month_v = int(vn_word_date_match.group(2))
+            year_v = int(vn_word_date_match.group(3)) if vn_word_date_match.group(3) else today.year
+            date_iso = datetime.date(year_v, month_v, day_v).isoformat()
+            msg = msg[:vn_word_date_match.start()] + " " + msg[vn_word_date_match.end():]
+        except ValueError:
+            pass
     else:
         date_match = re.search(
             r"\b(?:on\s+|ngày\s+|ngay\s+)?(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?)\b",
@@ -613,7 +645,13 @@ def _are_distinct_txns(txns: list[dict]) -> bool:
     return len(sigs) > 1
 
 
-def handle_chat_transaction(user_id: str, message: str, ai_client, userstore, rag_service=None) -> dict:
+def handle_chat_transaction(
+    user_id: str,
+    message: str,
+    ai_client,
+    userstore,
+    rag_service=None,
+) -> dict:
     """
     Parse natural-language Add, Edit, or Delete transaction commands,
     execute against userstore, and return a structured status card payload.
@@ -676,7 +714,15 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore, ra
         target_raw = edit_match.group(1).strip()
         new_raw = edit_match.group(2).strip()
         is_cat_command = bool(re.search(r"\b(danh mục|danh muc|category|loại|loai)\b", target_raw, re.I))
-        target_clean = re.sub(r"(?i)\b(danh mục|danh muc|category|loại|loai|của|cua)\b", " ", target_raw).strip()
+        is_date_command = bool(re.match(r"^(?:thời gian|thoi gian|ngày|ngay|date|time)\b", target_raw, re.I))
+        target_clean = re.sub(
+            r"(?i)\b(danh mục|danh muc|category|loại|loai|thời gian|thoi gian|date|time|của|cua)\b",
+            " ",
+            target_raw,
+        )
+        if is_date_command:
+            target_clean = re.sub(r"(?i)^(?:ngày|ngay)\b", " ", target_clean.strip())
+        target_clean = target_clean.strip()
 
         q_parts = _extract_txn_parts(target_clean, default_today=False)
         if not q_parts["description"] and q_parts["amount"] is None and not q_parts["date"]:
@@ -704,10 +750,11 @@ def handle_chat_transaction(user_id: str, message: str, ai_client, userstore, ra
             new_parts = _extract_txn_parts(new_raw, default_today=False)
             if new_parts["date"]:
                 updates["date"] = new_parts["date"]
-            if new_parts["description"]:
-                updates["description"] = new_parts["description"]
-            if new_parts["amount"] is not None:
-                updates["amount"] = new_parts["amount"]
+            if not is_date_command:
+                if new_parts["description"]:
+                    updates["description"] = new_parts["description"]
+                if new_parts["amount"] is not None:
+                    updates["amount"] = new_parts["amount"]
 
             if not updates:
                 return {

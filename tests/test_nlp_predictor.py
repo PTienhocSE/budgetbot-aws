@@ -220,4 +220,58 @@ class TestFastAPIPredictIntegration:
         assert len(txns) == 1
         assert txns[0]["amount"] == -30000.0
 
+    def test_chat_transaction_custom_and_updated_date(self, test_client):
+        """Verify /chat/transaction supports natural Vietnamese dates and date-change commands."""
+        import datetime
+        import uuid
+        from src.auth import create_access_token
+
+        uid = f"chat-date-{uuid.uuid4().hex[:8]}"
+        token = create_access_token({"sub": uid})
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. Add transaction with explicit Vietnamese word date ("ngày 15 tháng 11 năm 2026")
+        r_add = test_client.post(
+            "/chat/transaction",
+            json={"message": "ăn bún bò 45k ngày 15 tháng 11 năm 2026"},
+            headers=headers,
+        )
+        assert r_add.status_code == 200
+        assert r_add.json()["status"] == "saved"
+        assert r_add.json()["transaction"]["date"] == "2026-11-15"
+
+        # 2. Add transaction with relative Vietnamese date ("hôm kia")
+        expected_hom_kia = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
+        r_nat = test_client.post(
+            "/chat/transaction",
+            json={"message": "mua cà phê 35k hôm kia"},
+            headers=headers,
+        )
+        assert r_nat.status_code == 200
+        assert r_nat.json()["status"] == "saved"
+        assert r_nat.json()["transaction"]["date"] == expected_hom_kia
+
+        # 3. Natural-language date change command ("đổi ngày giao dịch ... thành ...")
+        r_chg = test_client.post(
+            "/chat/transaction",
+            json={"message": "đổi ngày giao dịch ăn bún bò thành ngày 20 tháng 11 năm 2026"},
+            headers=headers,
+        )
+        assert r_chg.status_code == 200
+        assert r_chg.json()["status"] == "updated"
+        assert r_chg.json()["transaction"]["date"] == "2026-11-20"
+        assert r_chg.json()["transaction"]["description"] == "ăn bún bò"
+
+        # 4. Natural-language relative date change command ("sửa thời gian ... sang hôm qua")
+        expected_yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        r_rel = test_client.post(
+            "/chat/transaction",
+            json={"message": "sửa thời gian giao dịch mua cà phê sang hôm qua"},
+            headers=headers,
+        )
+        assert r_rel.status_code == 200
+        assert r_rel.json()["status"] == "updated"
+        assert r_rel.json()["transaction"]["date"] == expected_yesterday
+        assert r_rel.json()["transaction"]["description"] == "mua cà phê"
+
 
