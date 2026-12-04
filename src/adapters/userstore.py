@@ -686,6 +686,11 @@ class SQLiteUserStore:
             );
             CREATE INDEX IF NOT EXISTS idx_user_category_overrides_user ON user_category_overrides(user_id);
         """)
+        txn_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(transactions)").fetchall()}
+        if "engine" not in txn_cols:
+            self.conn.execute("ALTER TABLE transactions ADD COLUMN engine TEXT DEFAULT 'nlp_linear_svc'")
+        if "updated_at" not in txn_cols:
+            self.conn.execute("ALTER TABLE transactions ADD COLUMN updated_at TEXT")
         self.conn.commit()
 
     def add_transaction(self, user_id: str, txn: dict) -> dict:

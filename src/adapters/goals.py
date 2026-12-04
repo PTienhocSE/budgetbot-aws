@@ -28,9 +28,9 @@ def _ensure_postgres_table(conn) -> None:
                 id VARCHAR(64) PRIMARY KEY,
                 user_id VARCHAR(64) NOT NULL,
                 name VARCHAR(255) NOT NULL,
-                target_amount DOUBLE PRECISION NOT NULL,
-                target_months INTEGER NOT NULL,
-                monthly_required DOUBLE PRECISION NOT NULL,
+                target_amount NUMERIC(14, 2) NOT NULL CHECK (target_amount > 0),
+                target_months INTEGER NOT NULL CHECK (target_months >= 1),
+                monthly_required NUMERIC(14, 2) NOT NULL CHECK (monthly_required >= 0),
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
             CREATE INDEX IF NOT EXISTS idx_savings_goals_user_id ON savings_goals(user_id);

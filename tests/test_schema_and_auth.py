@@ -42,6 +42,22 @@ def test_sql_migration_file_exists_and_contains_required_tables_and_indexes():
     assert "uq_budget_caps_user_category UNIQUE (user_id, category)" in sql
     assert "idx_budget_caps_user" in sql
 
+    # Verify table savings_goals
+    assert "CREATE TABLE IF NOT EXISTS savings_goals" in sql
+    assert "idx_savings_goals_user_id" in sql
+
+    # Verify table user_category_overrides
+    assert "CREATE TABLE IF NOT EXISTS user_category_overrides" in sql
+    assert "uq_user_category_overrides UNIQUE (user_id, normalized_desc)" in sql
+    assert "idx_user_category_overrides_user" in sql
+
+    # Verify referential integrity foreign keys to users(id)
+    assert "fk_transactions_user" in sql
+    assert "fk_budget_caps_user" in sql
+    assert "fk_savings_goals_user" in sql
+    assert "fk_user_category_overrides_user" in sql
+    assert "REFERENCES users(id)" in sql
+
 
 def test_register_and_login_jwt_flow():
     # 1. Register a new user
