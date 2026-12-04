@@ -1,5 +1,5 @@
 """User repository for authentication and account management.
-Supports PostgreSQL (Local/Production), SQLite (Testing), and DynamoDB (Legacy AWS).
+Supports PostgreSQL (Local/Production) and SQLite (Testing).
 """
 import sqlite3
 from pathlib import Path
@@ -10,10 +10,6 @@ from src.config import config
 
 def _use_postgres() -> bool:
     return config.userstore_backend == "postgres"
-
-
-def _use_dynamodb() -> bool:
-    return config.userstore_backend == "dynamodb"
 
 
 def _get_postgres_conn():
@@ -53,13 +49,6 @@ def _get_sqlite_conn():
     return conn
 
 
-def _get_dynamo_table():
-    import boto3
-    if not config.users_table:
-        raise ValueError("USERS_TABLE env var not set")
-    return boto3.resource("dynamodb", region_name=config.aws_region).Table(config.users_table)
-
-
 def get_user_by_username(username: str) -> Optional[dict]:
     """Find user record by username."""
     if _use_postgres():
@@ -84,21 +73,6 @@ def get_user_by_username(username: str) -> Optional[dict]:
                 }
         finally:
             conn.close()
-
-    if _use_dynamodb():
-        from boto3.dynamodb.conditions import Key
-        table = _get_dynamo_table()
-        resp = table.query(
-            IndexName="username-index",
-            KeyConditionExpression=Key("username").eq(username),
-        )
-        items = resp.get("Items", [])
-        if not items:
-            return None
-        item = items[0]
-        item["id"] = item.get("PK")
-        item["user_id"] = item.get("PK")
-        return item
 
     # SQLite fallback
     conn = _get_sqlite_conn()
@@ -145,15 +119,6 @@ def get_user_by_id(user_id: str) -> Optional[dict]:
         finally:
             conn.close()
 
-    if _use_dynamodb():
-        table = _get_dynamo_table()
-        resp = table.get_item(Key={"PK": user_id})
-        item = resp.get("Item")
-        if item:
-            item["id"] = item.get("PK")
-            item["user_id"] = item.get("PK")
-        return item
-
     # SQLite fallback
     conn = _get_sqlite_conn()
     cur = conn.execute(
@@ -189,16 +154,6 @@ def create_user(user_id: str, username: str, full_name: str, password_hash: str)
                 )
         finally:
             conn.close()
-    elif _use_dynamodb():
-        table = _get_dynamo_table()
-        table.put_item(
-            Item={
-                "PK": user_id,
-                "username": username,
-                "full_name": full_name,
-                "password_hash": password_hash,
-            }
-        )
     else:
         conn = _get_sqlite_conn()
         conn.execute(

@@ -5,7 +5,6 @@ from typing import Optional
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile, Depends
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-from mangum import Mangum
 from pydantic import BaseModel
 
 from pfm_rag.adapters.providers import ProviderError
@@ -67,6 +66,7 @@ class TransactionRequest(BaseModel):
     confidence: Optional[str] = "high"
     engine: Optional[str] = None
     original_category: Optional[str] = None
+    original_confidence: Optional[str] = None
 
 class TransactionUpdateRequest(BaseModel):
     date: Optional[str] = None
@@ -312,13 +312,17 @@ def create_transaction_batch(
             "engine": t_req.engine or "user_confirmed",
         }
         res = userstore.add_transaction(user_id, txn)
-        if t_req.original_category and txn["category"] and t_req.original_category.strip() != txn["category"].strip():
+        orig_cat = (t_req.original_category or "").strip()
+        orig_conf = (t_req.original_confidence or "").strip().lower()
+        cat_changed = bool(orig_cat and txn["category"] and orig_cat != txn["category"].strip())
+        low_conf_confirmed = orig_conf in ("low", "medium") and str(txn["confidence"]).lower() == "high"
+        if cat_changed or low_conf_confirmed:
             handlers.record_category_feedback(
                 userstore=userstore,
                 user_id=user_id,
                 description=t_req.description,
                 corrected_category=txn["category"],
-                original_category=t_req.original_category,
+                original_category=orig_cat or txn["category"],
             )
         created_txns.append(res or txn)
         inserted += 1
@@ -344,7 +348,13 @@ def update_transaction(
         and "category" in updates
         and updates["category"] != existing.get("category")
     )
-    if category_changed:
+    low_conf_confirmed = (
+        existing is not None
+        and str(existing.get("confidence", "")).lower() in ("low", "medium")
+        and str(updates.get("confidence", "")).lower() == "high"
+    )
+    should_teach_memory = category_changed or low_conf_confirmed
+    if should_teach_memory:
         updates.setdefault("confidence", "high")
         updates.setdefault("engine", "user_confirmed")
 
@@ -352,14 +362,16 @@ def update_transaction(
     if not result:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    if category_changed:
-        handlers.record_category_feedback(
-            userstore=userstore,
-            user_id=user_id,
-            description=updates.get("description") or existing.get("description", ""),
-            corrected_category=updates["category"],
-            original_category=existing.get("category"),
-        )
+    if should_teach_memory:
+        learned_cat = updates.get("category") or existing.get("category")
+        if learned_cat:
+            handlers.record_category_feedback(
+                userstore=userstore,
+                user_id=user_id,
+                description=updates.get("description") or existing.get("description", ""),
+                corrected_category=learned_cat,
+                original_category=existing.get("category"),
+            )
     if rag_service is not None:
         rag_service.sync_after_update(user_id, existing, result)
     return {"status": "updated", "transaction": result}
@@ -583,7 +595,4 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 if config.serve_frontend:
     @app.get("/")
     def index() -> dict:
-        return {"message": "Frontend is hosted on S3. Visit the CloudFront URL."}
-
-# AWS Lambda Handler
-handler = Mangum(app)
+        return {"message": "BudgetBot API is running."}

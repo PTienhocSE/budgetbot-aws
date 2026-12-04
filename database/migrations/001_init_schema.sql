@@ -29,9 +29,6 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Chỉ mục tối ưu hóa tìm kiếm tài khoản theo username
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
-
 -- Trigger cập nhật updated_at tự động cho users
 DROP TRIGGER IF EXISTS trg_users_updated_at ON users;
 CREATE TRIGGER trg_users_updated_at

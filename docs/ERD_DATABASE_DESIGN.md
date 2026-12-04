@@ -7,7 +7,7 @@ Tài liệu này tổng hợp mô hình **ERD (Logical & Physical Data Model)** 
 
 ## 1. Báo cáo những gì đã đồng bộ trong mã nguồn
 
-### 1.1. File [database/migrations/001_init_schema.sql](../database/migrations/001_init_schema.sql)
+### 1.1. File [001_init_schema.sql](../database/migrations/001_init_schema.sql) & [003_sync_constraints_and_cleanup.sql](../database/migrations/003_sync_constraints_and_cleanup.sql)
 1. **Bổ sung đầy đủ 2 bảng nghiệp vụ thực tế đang dùng trong backend:**
    - **`savings_goals`** (đối chiếu từ [src/adapters/goals.py](../src/adapters/goals.py)): lưu mục tiêu tiết kiệm (`id`, `user_id`, `name`, `target_amount`, `target_months`, `monthly_required`, `created_at`), kèm index `idx_savings_goals_user_id` và các ràng buộc `CHECK (target_amount > 0)`, `CHECK (target_months >= 1)`, `CHECK (monthly_required >= 0)`.
    - **`user_category_overrides`** (đối chiếu từ [src/adapters/userstore.py](../src/adapters/userstore.py)): lưu quy tắc ghi đè phân loại AI cá nhân hóa (Human-in-the-Loop) khi người dùng sửa danh mục giao dịch, kèm ràng buộc `uq_user_category_overrides UNIQUE (user_id, normalized_desc)`, index `idx_user_category_overrides_user`, `CHECK (hit_count >= 1)` và trigger `trg_user_category_overrides_updated_at`.
@@ -17,31 +17,38 @@ Tài liệu này tổng hợp mô hình **ERD (Logical & Physical Data Model)** 
    - `fk_savings_goals_user` (`savings_goals.user_id -> users.id`)
    - `fk_user_category_overrides_user` (`user_category_overrides.user_id -> users.id`)
 3. **Chuẩn hóa kiểu dữ liệu tiền tệ:** Thống nhất `target_amount` và `monthly_required` trong `savings_goals` sang `NUMERIC(14, 2)` (đồng bộ với `transactions.amount` và `budget_caps.amount`).
+4. **Dọn dữ liệu & Index trên PostgreSQL `budgetbot` (Migration 003):**
+   - Xóa các bản ghi test mồ côi (`user_id` không tồn tại trong `users`: `alice`, `bob`, `carol`, `user-iso-A`) khỏi bảng `transactions` để thực thi toàn vẹn tham chiếu.
+   - Xóa 3 index trùng lặp (`txn_user_date_idx`, `txn_user_cat_idx`, `idx_users_username`) trong PostgreSQL và bỏ `idx_users_username` dư thừa khỏi `001_init_schema.sql` / `userstore.py`.
 
-### 1.2. Các Adapter Backend (PostgreSQL & SQLite Local)
+### 1.2. Dọn tàn dư AWS, DB phụ & file dữ liệu cũ
+- **Xóa tàn dư dữ liệu cũ trên ổ đĩa:** Đã xóa file SQLite cũ `_data/transactions.db` và 4 thư mục upload test cũ (`alice`, `bob`, `carol`, `user-iso-A` trong `_data/uploads/`). Giữ nguyên `_data/chromadb/` phục vụ RAG.
+- **Loại bỏ hạ tầng & adapter AWS / DB không dùng:**
+  - Đã xóa `terraform/`, `deploy.ps1`, `fast_deploy.py`, `s3_deploy.py`, `src/processor.py`, `src/adapters/userstore_dynamo_user.py`.
+  - Đã dọn bỏ `DynamoDBUserStore`, `DocumentDBUserStore`, `MySQLUserStore` khỏi [src/adapters/userstore.py](../src/adapters/userstore.py); bỏ `S3Storage` khỏi [src/adapters/storage.py](../src/adapters/storage.py); bỏ `BedrockAI`, `HybridAI` khỏi [src/adapters/ai.py](../src/adapters/ai.py); bỏ nhánh DynamoDB/Textract/Mangum trong [user_repository.py](../src/adapters/user_repository.py), [caps.py](../src/adapters/caps.py), [factory.py](../src/adapters/factory.py), [handlers.py](../src/handlers.py), [config.py](../src/config.py), [app.py](../src/app.py).
+  - *(Giữ lại nhánh SQLite nhẹ trong `src/adapters/` để bộ kiểm thử `pytest` tiếp tục chạy cô lập không cần DB ngoài).*
+
+### 1.3. Các Adapter Backend (PostgreSQL & SQLite Test Fallback)
 - **[src/adapters/goals.py](../src/adapters/goals.py):** Đồng bộ `_ensure_postgres_table` dùng `NUMERIC(14, 2)` và các ràng buộc `CHECK` giống `001_init_schema.sql`.
 - **[src/adapters/caps.py](../src/adapters/caps.py):** Bổ sung cột `month TEXT` và cơ chế tự kiểm tra `ALTER TABLE` cho bảng `budget_caps` ở chế độ SQLite.
 - **[src/adapters/user_repository.py](../src/adapters/user_repository.py):** Bổ sung cột `email TEXT UNIQUE` và `is_active INTEGER NOT NULL DEFAULT 1` (kèm `ALTER TABLE` tự động nếu cột chưa tồn tại) cho bảng `users` ở chế độ SQLite.
-- **[src/adapters/userstore.py](../src/adapters/userstore.py):** Bổ sung kiểm tra tự động thêm cột `engine` và `updated_at` cho bảng `transactions` trong `SQLiteUserStore._init_schema` khi mở DB SQLite cũ.
+- **[src/adapters/userstore.py](../src/adapters/userstore.py):** Bổ sung kiểm tra tự động thêm cột `engine` và `updated_at` cho bảng `transactions` trong `SQLiteUserStore._init_schema`.
 
-### 1.3. Kiểm thử Schema
+### 1.4. Kiểm thử Schema
 - **[tests/test_schema_and_auth.py](../tests/test_schema_and_auth.py):** Cập nhật test để xác nhận `001_init_schema.sql` có đầy đủ 5 bảng, các index/unique constraint và cả 4 khóa ngoại trỏ về `users(id)`.
 
 ---
 
 ## 2. Những thứ cần cập nhật cho Web (Frontend & Backend Alignment)
 
-Khi triển khai hoàn chỉnh bản Web (`frontend-react` + `FastAPI` + `PostgreSQL`), các hạng mục sau cần lưu ý hoặc nâng cấp thêm:
+Khi hoàn thiện các tính năng mở rộng cho bản Web (`frontend-react` + `FastAPI` + `PostgreSQL`), các hạng mục sau cần lưu ý:
 
-1. **Chuyển cấu hình chạy Web chính thức sang PostgreSQL 15:**
-   - Theo [.env.example](../.env.example), thiết lập `USERSTORE_BACKEND=postgres` và khởi chạy `docker compose up -d` để dùng đúng schema chuẩn từ [001_init_schema.sql](../database/migrations/001_init_schema.sql).
-   - **Lưu ý file `_data/transactions.db` cũ:** Nếu tiếp tục test cục bộ bằng `USERSTORE_BACKEND=sqlite`, file `_data/transactions.db` hiện tại đang chứa schema bảng `users` đời cũ (dùng cột `PK`, `caps` thay vì `id`, `created_at`, `updated_at`). Cần xóa hoặc migrate file `.db` cũ này để hệ thống tự tạo lại đủ 5 bảng theo schema mới.
-2. **Bổ sung giao diện quản lý quy tắc AI cá nhân hóa (`/nlp/overrides`) trên Web:**
+1. **Bổ sung giao diện quản lý quy tắc AI cá nhân hóa (`/nlp/overrides`) trên Web:**
    - Backend ([src/app.py](../src/app.py)) và DB (`user_category_overrides`) đã hỗ trợ sẵn API `GET /nlp/overrides` và `DELETE /nlp/overrides/{id}`.
    - Trên `frontend-react` hiện chưa có màn hình/bảng hiển thị để người dùng xem hoặc xóa các quy tắc tự học khi sửa danh mục giao dịch.
-3. **Đồng bộ trường `email` trên luồng Đăng ký / Hồ sơ Web:**
-   - Bảng `users` đã có cột `email VARCHAR(255) UNIQUE`, nhưng `RegisterRequest` ([src/app.py](../src/app.py)) và màn hình đăng ký ([frontend-react/src/pages/Register.jsx](../frontend-react/src/pages/Register.jsx)) hiện mới dùng `full_name`, `username`, `password`. Cần bổ sung input `email` nếu muốn hỗ trợ hiển thị hồ sơ đầy đủ hoặc quên mật khẩu.
-4. **Hỗ trợ hạn mức theo từng tháng (`budget_caps.month`):**
+2. **Đồng bộ trường `email` & `is_active` trên luồng Đăng ký / Hồ sơ Web (Nhóm B giữ lại):**
+   - Bảng `users` đã có cột `email VARCHAR(255) UNIQUE` và `is_active BOOLEAN`, nhưng `RegisterRequest` ([src/app.py](../src/app.py)) và màn hình đăng ký ([frontend-react/src/pages/Register.jsx](../frontend-react/src/pages/Register.jsx)) hiện mới dùng `full_name`, `username`, `password`. Cần bổ sung input `email` / kiểm tra `is_active` khi triển khai chức năng hồ sơ hoặc khóa tài khoản.
+3. **Hỗ trợ hạn mức theo từng tháng (`budget_caps.month`, Nhóm B giữ lại):**
    - Bảng `budget_caps` đã có cột `month VARCHAR(7)`, nhưng constraint hiện tại là `UNIQUE (user_id, category)` và API `/caps` ([src/adapters/caps.py](../src/adapters/caps.py)) + giao diện [frontend-react/src/pages/Limits.jsx](../frontend-react/src/pages/Limits.jsx) đang áp dụng hạn mức cố định chung cho mọi tháng. Nếu muốn đặt hạn mức riêng cho từng tháng, cần đổi constraint thành `UNIQUE (user_id, category, month)` và truyền `month` từ Web xuống API.
 
 ---

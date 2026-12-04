@@ -118,6 +118,7 @@ function ReviewModal() {
           category: rest.category || 'Other',
           confidence: 'high', // Once human reviewed and confirmed, confidence is verified high
           engine: 'user_confirmed',
+          ...(rest.confidence ? { original_confidence: rest.confidence } : {}),
           ...(rest.originalCategory && rest.originalCategory !== rest.category
             ? { original_category: rest.originalCategory }
             : {}),

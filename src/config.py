@@ -28,15 +28,11 @@ def _env_any(names: tuple[str, ...], default: str = "") -> str:
 @dataclass(frozen=True)
 class Config:
     ai_backend: str = _env("AI_BACKEND", "local")
-    ai_model_id: str = _env("AI_MODEL_ID", "anthropic.claude-3-5-haiku-20241022-v1:0")
-    aws_region: str = _env("AWS_REGION", "ap-southeast-1")
 
     storage_backend: str = _env("STORAGE_BACKEND", "local")
-    storage_bucket: str = _env("STORAGE_BUCKET", "")
     storage_local_dir: str = _env("STORAGE_LOCAL_DIR", "./_data/uploads")
 
     userstore_backend: str = _env("USERSTORE_BACKEND", "postgres")
-    userstore_table: str = _env("USERSTORE_TABLE", "")
     userstore_postgres_url: str = _env(
         "USERSTORE_POSTGRES_URL",
         "postgresql://postgres:postgres@localhost:5432/budgetbot",
@@ -53,13 +49,6 @@ class Config:
     jwt_secret: str = _env("JWT_SECRET", "budgetbot-secure-jwt-secret-key-32bytes-auth-token")
     jwt_algorithm: str = _env("JWT_ALGORITHM", "HS256")
     jwt_exp_minutes: int = int(_env("JWT_EXP_MINUTES", "60"))
-    users_table: str = _env("USERS_TABLE", "")
-
-    # Extra DB backends (DocumentDB, MySQL)
-    userstore_mongo_url: str = _env("USERSTORE_MONGO_URL", "")
-    userstore_mongo_db: str = _env("USERSTORE_MONGO_DB", "budgetbot")
-    userstore_mongo_tls_ca: str = _env("USERSTORE_MONGO_TLS_CA", "")
-    userstore_mysql_url: str = _env("USERSTORE_MYSQL_URL", "")
 
     # RAG module (pfm_rag + ChromaDB + LangChain + Unsloth Studio / OpenAI / Gemini / Ollama)
     rag_enabled: bool = _env("RAG_ENABLED", "true").strip().lower() in ("1", "true", "yes")

@@ -48,6 +48,14 @@ def test_postgres_userstore_crud_and_filters():
         pytest.skip(f"Could not connect to PostgreSQL: {e}")
 
     test_uid = f"test-pg-{uuid.uuid4().hex[:8]}"
+    t1_id = t2_id = t3_id = t4_id = None
+
+    with store.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO users (id, username, full_name, password_hash) VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                (test_uid, test_uid, "Test PG User", "$2b$12$dummyhashforintegrationtest000000000000000000000000000"),
+            )
 
     try:
         # 1. Add transactions across different months and categories
@@ -179,9 +187,13 @@ def test_postgres_userstore_crud_and_filters():
         assert store.count_transactions(test_uid) == 3
 
     finally:
-        # Cleanup test transactions
+        # Cleanup test transactions and temporary user
         for tid in [t1_id, t2_id, t3_id, t4_id]:
-            store.delete_transaction(test_uid, tid)
+            if tid is not None:
+                store.delete_transaction(test_uid, tid)
+        with store.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM users WHERE id = %s", (test_uid,))
 
 
 # =============================================================================

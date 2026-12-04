@@ -159,3 +159,104 @@ def test_chat_edit_and_batch_review_teach_user_memory():
     assert follow_up.status_code == 201
     assert follow_up.json()["transaction"]["category"] == "Other"
     assert follow_up.json()["transaction"]["engine"] == "user_memory"
+
+
+def test_confirming_low_confidence_teaches_memory_even_when_category_unchanged():
+    """Confirming a low-confidence transaction (even keeping the same category) saves an override."""
+    headers = _get_auth_headers(f"learn_low_{uuid.uuid4().hex[:8]}")
+
+    # 1. Single transaction edit confirming low -> high with same category
+    created = client.post(
+        "/transactions",
+        headers=headers,
+        json={
+            "date": "2026-11-28",
+            "description": "Wobblebox studio pass",
+            "amount": -150000,
+            "category": "Other",
+            "confidence": "low",
+        },
+    )
+    assert created.status_code == 201
+    tid = created.json()["transaction"]["id"]
+
+    confirmed = client.put(
+        f"/transactions/{tid}",
+        headers=headers,
+        json={"category": "Other", "confidence": "high"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["transaction"]["engine"] == "user_confirmed"
+
+    overrides = client.get("/nlp/overrides", headers=headers).json()["overrides"]
+    assert any(o["raw_description"] == "Wobblebox studio pass" and o["category"] == "Other" for o in overrides)
+
+    # 2. Batch review confirming low -> high without changing category
+    batch = client.post(
+        "/transactions/batch",
+        headers=headers,
+        json={
+            "transactions": [
+                {
+                    "date": "2026-11-29",
+                    "description": "Glimmerpond kiosk",
+                    "amount": -45000,
+                    "category": "Food",
+                    "confidence": "high",
+                    "original_confidence": "low",
+                    "engine": "user_confirmed",
+                }
+            ]
+        },
+    )
+    assert batch.status_code == 200
+    overrides_after = client.get("/nlp/overrides", headers=headers).json()["overrides"]
+    assert any(o["raw_description"] == "Glimmerpond kiosk" and o["category"] == "Food" for o in overrides_after)
+
+
+def test_postgres_userstore_category_overrides():
+    """Directly tests PostgresUserStore override CRUD using ThreadedConnectionPool."""
+    import pytest
+    from src.config import config
+    from src.adapters.userstore import PostgresUserStore
+
+    if not config.userstore_postgres_url:
+        pytest.skip("USERSTORE_POSTGRES_URL not configured")
+
+    try:
+        store = PostgresUserStore(config.userstore_postgres_url)
+    except Exception as exc:
+        pytest.skip(f"Could not connect to PostgreSQL: {exc}")
+
+    test_uid = f"test-pg-ovr-{uuid.uuid4().hex[:8]}"
+    with store.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO users (id, username, full_name, password_hash) VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                (test_uid, test_uid, "Test PG Override User", "$2b$12$dummyhashforintegrationtest000000000000000000000000000"),
+            )
+
+    try:
+        saved = store.save_category_override(
+            user_id=test_uid,
+            description="Flibbertigibbet cafe 45k",
+            corrected_category="Food",
+            original_category="Other",
+        )
+        assert saved is not None
+        assert saved["category"] == "Food"
+        assert saved["hit_count"] == 1
+
+        found = store.lookup_category_override(test_uid, "FLIBBERTIGIBBET CAFE 90K")
+        assert found is not None
+        assert found["category"] == "Food"
+
+        listed = store.list_category_overrides(test_uid)
+        assert len(listed) == 1
+
+        assert store.delete_category_override(test_uid, saved["id"]) is True
+        assert store.list_category_overrides(test_uid) == []
+    finally:
+        with store.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM users WHERE id = %s", (test_uid,))

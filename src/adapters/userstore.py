@@ -41,198 +41,6 @@ def _lookup_override_key(description: str) -> str:
     return normalize_override_key(description or "")
 
 
-class _DefaultOverrideMixin:
-    """Default no-op personal category override hooks for stores without override tables."""
-
-    def save_category_override(
-        self,
-        user_id: str,
-        description: str,
-        corrected_category: str,
-        original_category: str | None = None,
-    ) -> dict | None:
-        return None
-
-    def lookup_category_override(self, user_id: str, description: str) -> dict | None:
-        return None
-
-    def list_category_overrides(self, user_id: str) -> list[dict]:
-        return []
-
-    def delete_category_override(self, user_id: str, override_id: str | int) -> bool:
-        return False
-
-
-class DynamoDBUserStore:
-    """PK=user_id, SK=TXN#<date>#<id>. Aggregations require Scan or GSI — accept the trade-off."""
-
-    def __init__(self, table_name: str, region: str):
-        import boto3
-        if not table_name:
-            raise ValueError("USERSTORE_TABLE must be set for DynamoDB backend")
-        self.table = boto3.resource("dynamodb", region_name=region).Table(table_name)
-
-    def add_transaction(self, user_id: str, txn: dict) -> None:
-        import uuid
-        from decimal import Decimal
-        sk = f"TXN#{txn['date']}#{uuid.uuid4().hex[:8]}"
-        # DynamoDB doesn't accept floats; use Decimal
-        item = {**txn, "amount": Decimal(str(txn["amount"]))} if "amount" in txn else txn
-        self.table.put_item(Item={"PK": user_id, "SK": sk, "created_at": _now(), **item})
-
-    def count_transactions(self, user_id: str, month: str | None = None, category: str | None = None) -> int:
-        return len(self.list_transactions(user_id, month=month, category=category))
-
-    def get_transaction(self, user_id: str, transaction_id: str) -> dict | None:
-        resp = self.table.get_item(Key={"PK": user_id, "SK": transaction_id})
-        item = resp.get("Item")
-        if not item:
-            return None
-        d = _decimal_to_float(item)
-        d["id"] = d.get("SK")
-        return d
-
-    def list_transactions(
-        self,
-        user_id: str,
-        month: str | None = None,
-        category: str | None = None,
-        limit: int | None = None,
-        offset: int | None = None,
-    ) -> list:
-        kwargs = {
-            "KeyConditionExpression": "PK = :u AND begins_with(SK, :p)",
-            "ExpressionAttributeValues": {":u": user_id, ":p": f"TXN#{month}" if month else "TXN#"},
-        }
-        resp = self.table.query(**kwargs)
-        items = []
-        for item in resp.get("Items", []):
-            d = _decimal_to_float(item)
-            d["id"] = d.get("SK")
-            if category and str(d.get("category", "")).lower() != category.lower():
-                continue
-            items.append(d)
-        if offset is not None:
-            items = items[offset:]
-        if limit is not None:
-            items = items[:limit]
-        return items
-
-    def summary(self, user_id: str, month: str | None = None) -> dict:
-        return _aggregate(self.list_transactions(user_id, month))
-
-    def update_transaction(self, user_id: str, transaction_id: str, updates: dict) -> dict:
-        """Update fields of an existing transaction. transaction_id is the SK value."""
-        from decimal import Decimal
-        expr_parts = []
-        attr_names = {}
-        attr_values = {}
-        for i, (key, val) in enumerate(updates.items()):
-            placeholder = f"#k{i}"
-            value_ph = f":v{i}"
-            expr_parts.append(f"{placeholder} = {value_ph}")
-            attr_names[placeholder] = key
-            attr_values[value_ph] = Decimal(str(val)) if isinstance(val, float) else val
-        update_expr = "SET " + ", ".join(expr_parts)
-        resp = self.table.update_item(
-            Key={"PK": user_id, "SK": transaction_id},
-            UpdateExpression=update_expr,
-            ExpressionAttributeNames=attr_names,
-            ExpressionAttributeValues=attr_values,
-            ReturnValues="ALL_NEW",
-        )
-        return _decimal_to_float(resp.get("Attributes", {}))
-
-    def delete_transaction(self, user_id: str, transaction_id: str) -> bool:
-        """Delete a transaction by its SK."""
-        resp = self.table.delete_item(Key={"PK": user_id, "SK": transaction_id}, ReturnValues="ALL_OLD")
-        return bool(resp.get("Attributes"))
-
-    def save_category_override(
-        self,
-        user_id: str,
-        description: str,
-        corrected_category: str,
-        original_category: str | None = None,
-    ) -> dict | None:
-        prepared = _prepare_override_entry(description, corrected_category, original_category)
-        if not prepared:
-            return None
-        norm_key, raw_desc, target_cat, orig_cat = prepared
-        sk = f"OVERRIDE#{norm_key}"
-        now = _now()
-        existing = self.table.get_item(Key={"PK": user_id, "SK": sk}).get("Item")
-        hit_count = int(existing.get("hit_count", 0)) + 1 if existing else 1
-        item = {
-            "PK": user_id,
-            "SK": sk,
-            "normalized_desc": norm_key,
-            "raw_description": raw_desc,
-            "original_category": orig_cat or (existing.get("original_category") if existing else None),
-            "corrected_category": target_cat,
-            "hit_count": hit_count,
-            "created_at": existing.get("created_at", now) if existing else now,
-            "updated_at": now,
-        }
-        self.table.put_item(Item=item)
-        return {
-            "id": sk,
-            "normalized_desc": norm_key,
-            "raw_description": raw_desc,
-            "original_category": item["original_category"],
-            "category": target_cat,
-            "hit_count": hit_count,
-            "updated_at": now,
-        }
-
-    def lookup_category_override(self, user_id: str, description: str) -> dict | None:
-        norm_key = _lookup_override_key(description)
-        if not norm_key:
-            return None
-        sk = f"OVERRIDE#{norm_key}"
-        item = self.table.get_item(Key={"PK": user_id, "SK": sk}).get("Item")
-        if not item:
-            return None
-        d = _decimal_to_float(item)
-        return {
-            "id": d.get("SK"),
-            "normalized_desc": d.get("normalized_desc"),
-            "raw_description": d.get("raw_description"),
-            "original_category": d.get("original_category"),
-            "category": d.get("corrected_category"),
-            "hit_count": int(d.get("hit_count", 1)),
-            "updated_at": d.get("updated_at"),
-        }
-
-    def list_category_overrides(self, user_id: str) -> list[dict]:
-        resp = self.table.query(
-            KeyConditionExpression="PK = :u AND begins_with(SK, :p)",
-            ExpressionAttributeValues={":u": user_id, ":p": "OVERRIDE#"},
-        )
-        items = []
-        for raw in resp.get("Items", []):
-            d = _decimal_to_float(raw)
-            items.append({
-                "id": d.get("SK"),
-                "normalized_desc": d.get("normalized_desc"),
-                "raw_description": d.get("raw_description"),
-                "original_category": d.get("original_category"),
-                "category": d.get("corrected_category"),
-                "hit_count": int(d.get("hit_count", 1)),
-                "updated_at": d.get("updated_at"),
-            })
-        return items
-
-    def delete_category_override(self, user_id: str, override_id: str | int) -> bool:
-        resp = self.table.delete_item(Key={"PK": user_id, "SK": str(override_id)}, ReturnValues="ALL_OLD")
-        return bool(resp.get("Attributes"))
-
-
-def _decimal_to_float(item: dict) -> dict:
-    from decimal import Decimal
-    return {k: (float(v) if isinstance(v, Decimal) else v) for k, v in item.items()}
-
-
 class PostgresUserStore:
     def __init__(self, url: str, minconn: int = 1, maxconn: int = 10):
         try:
@@ -292,7 +100,6 @@ class PostgresUserStore:
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     );
-                    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
 
                     CREATE TABLE IF NOT EXISTS transactions (
                         id BIGSERIAL PRIMARY KEY,
@@ -320,6 +127,20 @@ class PostgresUserStore:
                         CONSTRAINT uq_budget_caps_user_category UNIQUE (user_id, category)
                     );
                     CREATE INDEX IF NOT EXISTS idx_budget_caps_user ON budget_caps(user_id);
+
+                    CREATE TABLE IF NOT EXISTS user_category_overrides (
+                        id BIGSERIAL PRIMARY KEY,
+                        user_id VARCHAR(64) NOT NULL,
+                        normalized_desc TEXT NOT NULL,
+                        raw_description TEXT NOT NULL,
+                        original_category VARCHAR(50),
+                        corrected_category VARCHAR(50) NOT NULL,
+                        hit_count INTEGER NOT NULL DEFAULT 1,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        CONSTRAINT uq_user_category_overrides UNIQUE (user_id, normalized_desc)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_user_category_overrides_user ON user_category_overrides(user_id);
                 """)
 
     def add_transaction(self, user_id: str, txn: dict) -> dict:
@@ -577,20 +398,21 @@ class PostgresUserStore:
                 updated_at = NOW()
             RETURNING id, normalized_desc, raw_description, original_category, corrected_category, hit_count, updated_at
         """
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, (user_id, norm_key, raw_desc, orig_cat, target_cat))
-            r = cur.fetchone()
-            if not r:
-                return None
-            return {
-                "id": r[0],
-                "normalized_desc": r[1],
-                "raw_description": r[2],
-                "original_category": r[3],
-                "category": r[4],
-                "hit_count": int(r[5]),
-                "updated_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
-            }
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (user_id, norm_key, raw_desc, orig_cat, target_cat))
+                r = cur.fetchone()
+                if not r:
+                    return None
+                return {
+                    "id": r[0],
+                    "normalized_desc": r[1],
+                    "raw_description": r[2],
+                    "original_category": r[3],
+                    "category": r[4],
+                    "hit_count": int(r[5]),
+                    "updated_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
+                }
 
     def lookup_category_override(self, user_id: str, description: str) -> dict | None:
         norm_key = _lookup_override_key(description)
@@ -601,32 +423,13 @@ class PostgresUserStore:
             FROM user_category_overrides
             WHERE user_id = %s AND normalized_desc = %s
         """
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, (user_id, norm_key))
-            r = cur.fetchone()
-            if not r:
-                return None
-            return {
-                "id": r[0],
-                "normalized_desc": r[1],
-                "raw_description": r[2],
-                "original_category": r[3],
-                "category": r[4],
-                "hit_count": int(r[5]),
-                "updated_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
-            }
-
-    def list_category_overrides(self, user_id: str) -> list[dict]:
-        sql = """
-            SELECT id, normalized_desc, raw_description, original_category, corrected_category, hit_count, updated_at
-            FROM user_category_overrides
-            WHERE user_id = %s
-            ORDER BY updated_at DESC, id DESC
-        """
-        with self._get_conn().cursor() as cur:
-            cur.execute(sql, (user_id,))
-            return [
-                {
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (user_id, norm_key))
+                r = cur.fetchone()
+                if not r:
+                    return None
+                return {
                     "id": r[0],
                     "normalized_desc": r[1],
                     "raw_description": r[2],
@@ -635,17 +438,39 @@ class PostgresUserStore:
                     "hit_count": int(r[5]),
                     "updated_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
                 }
-                for r in cur.fetchall()
-            ]
+
+    def list_category_overrides(self, user_id: str) -> list[dict]:
+        sql = """
+            SELECT id, normalized_desc, raw_description, original_category, corrected_category, hit_count, updated_at
+            FROM user_category_overrides
+            WHERE user_id = %s
+            ORDER BY updated_at DESC, id DESC
+        """
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (user_id,))
+                return [
+                    {
+                        "id": r[0],
+                        "normalized_desc": r[1],
+                        "raw_description": r[2],
+                        "original_category": r[3],
+                        "category": r[4],
+                        "hit_count": int(r[5]),
+                        "updated_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
+                    }
+                    for r in cur.fetchall()
+                ]
 
     def delete_category_override(self, user_id: str, override_id: str | int) -> bool:
         try:
             oid = int(override_id)
         except (ValueError, TypeError):
             return False
-        with self._get_conn().cursor() as cur:
-            cur.execute("DELETE FROM user_category_overrides WHERE user_id = %s AND id = %s", (user_id, oid))
-            return cur.rowcount > 0
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM user_category_overrides WHERE user_id = %s AND id = %s", (user_id, oid))
+                return cur.rowcount > 0
 
 
 class SQLiteUserStore:
@@ -964,179 +789,3 @@ def _aggregate(rows: list) -> dict:
         agg[cat]["total"] += float(r.get("amount", 0))
         agg[cat]["count"] += 1
     return {k: v for k, v in agg.items()}
-
-
-class DocumentDBUserStore(_DefaultOverrideMixin):
-    """MongoDB-compatible transactions store. AWS DocumentDB / MongoDB Atlas."""
-
-    def __init__(self, url: str, db_name: str = "budgetbot", tls_ca_file: str = ""):
-        try:
-            from pymongo import MongoClient
-        except ImportError:
-            raise ImportError("pymongo not installed. Run: pip install -r requirements-optional.txt")
-        if not url:
-            raise ValueError("USERSTORE_MONGO_URL must be set")
-        kwargs: dict = {}
-        if "documentdb" in url.lower() or tls_ca_file:
-            kwargs["tls"] = True
-        if tls_ca_file:
-            kwargs["tlsCAFile"] = tls_ca_file
-        self.client = MongoClient(url, **kwargs)
-        self.col = self.client[db_name]["transactions"]
-        self.col.create_index([("user_id", 1), ("txn_date", -1)])
-        self.col.create_index([("user_id", 1), ("category", 1)])
-
-    def add_transaction(self, user_id: str, txn: dict) -> None:
-        self.col.insert_one({
-            "user_id": user_id,
-            "txn_date": txn["date"],
-            "description": txn["description"],
-            "amount": float(txn["amount"]),
-            "category": txn["category"],
-            "confidence": txn.get("confidence", ""),
-            "created_at": _now(),
-        })
-
-    def count_transactions(self, user_id: str, month: str | None = None, category: str | None = None) -> int:
-        return len(self.list_transactions(user_id, month=month, category=category))
-
-    def list_transactions(
-        self,
-        user_id: str,
-        month: str | None = None,
-        category: str | None = None,
-        limit: int | None = None,
-        offset: int | None = None,
-    ) -> list:
-        q: dict = {"user_id": user_id}
-        if month:
-            q["txn_date"] = {"$regex": f"^{month}"}
-        if category:
-            q["category"] = {"$regex": f"^{category}$", "$options": "i"}
-        cursor = self.col.find(q).sort("txn_date", -1)
-        if offset is not None:
-            cursor = cursor.skip(offset)
-        if limit is not None:
-            cursor = cursor.limit(limit)
-        return [
-            {"id": str(d["_id"]), "date": d["txn_date"], "description": d["description"], "amount": d["amount"],
-             "category": d["category"], "confidence": d.get("confidence", "")}
-            for d in cursor
-        ]
-
-    def summary(self, user_id: str, month: str | None = None) -> dict:
-        return _aggregate(self.list_transactions(user_id, month))
-
-
-class MySQLUserStore(_DefaultOverrideMixin):
-    """RDS MySQL / Aurora MySQL adapter. Schema mirrors PostgresUserStore."""
-
-    def __init__(self, url: str):
-        try:
-            import pymysql
-            from urllib.parse import urlparse
-        except ImportError:
-            raise ImportError("pymysql not installed. Run: pip install -r requirements-optional.txt")
-        if not url:
-            raise ValueError("USERSTORE_MYSQL_URL must be set")
-        p = urlparse(url)
-        self.conn = pymysql.connect(
-            host=p.hostname, port=p.port or 3306,
-            user=p.username, password=p.password,
-            database=p.path.lstrip("/"),
-            charset="utf8mb4", autocommit=True,
-        )
-        self._init_schema()
-
-    def _init_schema(self):
-        with self.conn.cursor() as cur:
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS transactions (
-                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-                    user_id VARCHAR(255) NOT NULL,
-                    txn_date DATE NOT NULL,
-                    description TEXT,
-                    amount DECIMAL(14,2),
-                    category VARCHAR(64),
-                    confidence VARCHAR(16),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    INDEX idx_user_date (user_id, txn_date),
-                    INDEX idx_user_cat (user_id, category)
-                ) CHARACTER SET utf8mb4
-            """)
-
-    def add_transaction(self, user_id: str, txn: dict) -> None:
-        with self.conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO transactions (user_id, txn_date, description, amount, category, confidence) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (user_id, txn["date"], txn["description"], float(txn["amount"]),
-                 txn["category"], txn.get("confidence", "")),
-            )
-
-    def count_transactions(self, user_id: str, month: str | None = None, category: str | None = None) -> int:
-        sql = "SELECT COUNT(*) FROM transactions WHERE user_id = %s"
-        params: list = [user_id]
-        if month:
-            if len(month) == 10:
-                sql += " AND txn_date = %s"
-            else:
-                sql += " AND DATE_FORMAT(txn_date, '%%Y-%%m') = %s"
-            params.append(month)
-        if category:
-            sql += " AND LOWER(category) = LOWER(%s)"
-            params.append(category)
-        with self.conn.cursor() as cur:
-            cur.execute(sql, params)
-            r = cur.fetchone()
-            return int(r[0]) if r else 0
-
-    def list_transactions(
-        self,
-        user_id,
-        month=None,
-        category=None,
-        limit=None,
-        offset=None,
-    ):
-        sql = "SELECT id, txn_date, description, amount, category, confidence FROM transactions WHERE user_id = %s"
-        params: list = [user_id]
-        if month:
-            if len(month) == 10:
-                sql += " AND txn_date = %s"
-            else:
-                sql += " AND DATE_FORMAT(txn_date, '%%Y-%%m') = %s"
-            params.append(month)
-        if category:
-            sql += " AND LOWER(category) = LOWER(%s)"
-            params.append(category)
-        sql += " ORDER BY txn_date DESC, id DESC"
-        if limit is not None:
-            sql += " LIMIT %s"
-            params.append(limit)
-        if offset is not None:
-            sql += " OFFSET %s"
-            params.append(offset)
-        with self.conn.cursor() as cur:
-            cur.execute(sql, params)
-            return [
-                {"id": r[0], "date": str(r[1]), "description": r[2], "amount": float(r[3]),
-                 "category": r[4], "confidence": r[5]}
-                for r in cur.fetchall()
-            ]
-
-    def summary(self, user_id, month=None):
-        sql = "SELECT category, SUM(amount), COUNT(*) FROM transactions WHERE user_id = %s"
-        params: list = [user_id]
-        if month:
-            if len(month) == 10:
-                sql += " AND txn_date = %s"
-            elif len(month) == 4:
-                sql += " AND DATE_FORMAT(txn_date, '%%Y') = %s"
-            else:
-                sql += " AND DATE_FORMAT(txn_date, '%%Y-%%m') = %s"
-            params.append(month)
-        sql += " GROUP BY category"
-        with self.conn.cursor() as cur:
-            cur.execute(sql, params)
-            return {r[0]: {"total": float(r[1]), "count": int(r[2])} for r in cur.fetchall()}

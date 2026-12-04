@@ -1,25 +1,5 @@
-"""Object storage adapters (raw uploaded CSVs/PDFs). Same interface as StudyBot."""
+"""Object storage adapter (raw uploaded CSVs/PDFs)."""
 from pathlib import Path
-
-
-class S3Storage:
-    def __init__(self, bucket: str, region: str):
-        import boto3
-        if not bucket:
-            raise ValueError("STORAGE_BUCKET must be set for S3 backend")
-        self.s3 = boto3.client("s3", region_name=region)
-        self.bucket = bucket
-
-    def put(self, key: str, data: bytes) -> str:
-        self.s3.put_object(Bucket=self.bucket, Key=key, Body=data)
-        return f"s3://{self.bucket}/{key}"
-
-    def get(self, key: str) -> bytes:
-        return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
-
-    def list(self, prefix: str = "") -> list:
-        resp = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=prefix)
-        return [obj["Key"] for obj in resp.get("Contents", [])]
 
 
 class LocalStorage:

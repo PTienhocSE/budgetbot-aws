@@ -1,5 +1,4 @@
-"""Budget caps store adapter — PostgreSQL for production, SQLite/DynamoDB for fallback."""
-import json
+"""Budget caps store adapter — PostgreSQL for production, SQLite for test/local fallback."""
 import sqlite3
 from pathlib import Path
 
@@ -8,10 +7,6 @@ from src.config import config
 
 def _use_postgres() -> bool:
     return config.userstore_backend == "postgres"
-
-
-def _use_dynamodb() -> bool:
-    return config.userstore_backend == "dynamodb"
 
 
 def _get_postgres_conn():
