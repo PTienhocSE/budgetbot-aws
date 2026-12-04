@@ -15,7 +15,8 @@ class TestPredictTransactionInterface:
             ("Ve xem phim CGV Cinemas", "Entertainment"),
             ("Netflix monthly subscription Standard", "Subscriptions"),
             ("Nhan luong thang 05 cong ty FPT", "Income"),
-            ("Chuyen tien tra phong tro thang 05", "Transfer"),
+            ("Chuyen tien tra phong tro thang 05", "Utilities"),
+            ("Chuyen khoan den Nguyen Van A", "Transfer"),
         ]
 
         for desc, expected_cat in samples:
@@ -110,9 +111,12 @@ class TestFastAPIPredictIntegration:
             ("chuyển khoản 50k tiền nhậu cho Tùng", -50000, "Food"),
             ("chuyển khoản mua đồ", -150000, "Shopping"),
             ("ck tiền mua hoa tặng quà", -30000, "Shopping"),
+            ("CK mừng cưới bạn thân", -500000, "Shopping"),
+            ("Bách Hóa Xanh mua thịt cá rau củ", -180000, "Food"),
             ("chuyển khoản trả nợ bạn", -500000, "Transfer"),
             ("mua banh mi 15k", None, "Food"),
             ("tiền điện EVN", -450000, "Utilities"),
+            ("tiền thuê nhà tháng 05", -4500000, "Utilities"),
         ]
         for desc, amt, exp_cat in samples:
             res = predict_transaction(desc, amount=amt)
@@ -126,10 +130,13 @@ class TestFastAPIPredictIntegration:
         assert local.categorize("chuyển khoản ăn xôi", -20000, "2026-11-27")["category"] == "Food"
         assert local.categorize("chuyển khoản mua đồ", -150000, "2026-11-27")["category"] == "Shopping"
         assert local.categorize("ck tiền mua hoa tặng quà", -30000, "2026-11-27")["category"] == "Shopping"
+        assert local.categorize("CK mừng cưới bạn", -500000, "2026-11-27")["category"] == "Shopping"
+        assert local.categorize("lì xì cho cháu", -200000, "2026-11-27")["category"] == "Shopping"
+        assert local.categorize("Bách Hóa Xanh mua thịt cá", -150000, "2026-11-27")["category"] == "Food"
         assert local.categorize("chuyển khoản 50k tiền nhậu cho Tùng", -50000, "2026-11-27")["category"] == "Food"
         assert local.categorize("chuyển khoản trả nợ bạn", -500000, "2026-11-27")["category"] == "Transfer"
         assert local.categorize("chuyển khoản đến Nguyễn Văn A", -500000, "2026-11-27")["category"] == "Transfer"
-        assert local.categorize("Chuyen tien tra phong tro thang 05", -4500000, "2026-11-27")["category"] == "Transfer"
+        assert local.categorize("Chuyen tien tra phong tro thang 05", -4500000, "2026-11-27")["category"] == "Utilities"
 
     def test_chat_transaction_slang_parsing(self, test_client):
         """Verify _parse_chat_txn via POST /chat/transaction handles Vietnamese slang amounts and categories."""

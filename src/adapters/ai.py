@@ -46,7 +46,9 @@ class LocalAI:
             "phúc long", "phuc long", "kfc", "lotteria", "mcdonald", "xôi", "xoi",
             "bánh mì", "banh mi", "ăn sáng", "an sang", "ăn trưa", "an trua",
             "ăn tối", "an toi", "tiền ăn", "tien an", "nhậu", "tiền nhậu", "tien nhau",
-            "bữa lẩu", "bua lau"
+            "bữa lẩu", "bua lau", "thực phẩm", "thuc pham", "rau củ", "rau cu",
+            "thịt cá", "thit ca", "bách hóa xanh", "bach hoa xanh", "đi chợ", "di cho",
+            "mua đồ ăn", "mua do an"
         ],
         "Transport": [
             "grab", "uber", "be", "xanh sm", "taxi", "metro", "bus", "petrol", "shell",
@@ -55,19 +57,25 @@ class LocalAI:
         ],
         "Shopping": [
             "shopee", "lazada", "tiki", "amazon", "store", "mall", "vincom", "shop",
-            "siêu thị", "sieu thi", "mua sắm", "mua sam", "bách hóa", "winmart",
+            "siêu thị", "sieu thi", "mua sắm", "mua sam", "winmart",
             "coopmart", "lotte mart", "aeon", "big c", "topmarket",
             "mua đồ", "mua do", "mua áo", "mua ao", "mua quần", "mua quan", "mua sách", "mua sach",
-            "mua hoa", "bó hoa", "bo hoa", "quà tặng", "qua tang", "tặng quà", "tang qua", "mua quà"
+            "mua hoa", "bó hoa", "bo hoa", "quà tặng", "qua tang", "tặng quà", "tang qua", "mua quà",
+            "mua qua", "mừng cưới", "mung cuoi", "tiền mừng", "tien mung",
+            "quà sinh nhật", "qua sinh nhat", "sinh nhật", "sinh nhat", "biếu", "bieu",
+            "lì xì cho", "li xi cho"
         ],
         "Utilities": [
             "electric", "evn", "water", "internet", "viettel", "vnpt", "fpt", "utility",
             "tiền điện", "tien dien", "tiền nước", "tien nuoc", "tiền mạng", "tien mang",
-            "sawaco", "mobifone", "vinaphone"
+            "sawaco", "mobifone", "vinaphone", "phòng trọ", "phong tro", "thuê nhà", "thue nha",
+            "tiền nhà", "tien nha", "tiền trọ", "tien tro", "tiền phòng", "tien phong",
+            "chung cư", "chung cu"
         ],
         "Entertainment": [
             "cinema", "cgv", "lotte cinema", "concert", "game", "steam", "nintendo",
-            "rạp phim", "rap phim", "vé xem phim", "ve xem phim", "karaoke", "du lịch"
+            "rạp phim", "rap phim", "vé xem phim", "ve xem phim", "karaoke", "du lịch",
+            "gym", "california fitness", "fit24"
         ],
         "Health": [
             "pharmacy", "hospital", "clinic", "guardian", "long chau", "medlatec",
@@ -78,7 +86,7 @@ class LocalAI:
             "transfer to", "transfer from", "moved to savings",
             "chuyển khoản", "chuyen khoan", "chuyển tiền", "chuyen tien", "chuyển sang",
             "nạp ví", "nap vi", "rút ví", "rut vi", "tiết kiệm", "tiet kiem",
-            "trả nợ", "tra no", "cho vay", "phòng trọ", "phong tro", "thuê nhà", "thue nha"
+            "trả nợ", "tra no", "cho vay"
         ],
     }
 

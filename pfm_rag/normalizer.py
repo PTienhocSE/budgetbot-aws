@@ -91,7 +91,7 @@ CATEGORY_ALIASES: Dict[str, str] = {
     "nhà thuốc": "Y tế & Sức khỏe",
     "bệnh viện": "Y tế & Sức khỏe",
     "khám bệnh": "Y tế & Sức khỏe",
-    "gym": "Y tế & Sức khỏe",
+    "gym": "Giải trí",
     # Giáo dục
     "giáo dục": "Giáo dục",
     "học phí": "Giáo dục",
@@ -144,6 +144,10 @@ BUDGETBOT_CATEGORY_ALIASES: Dict[str, str] = {
     "grabfood": "Food",
     "shopeefood": "Food",
     "thực phẩm": "Food",
+    "rau củ": "Food",
+    "thịt cá": "Food",
+    "bách hóa xanh": "Food",
+    "đi chợ": "Food",
     # Transport
     "transport": "Transport",
     "transportation": "Transport",
@@ -186,6 +190,11 @@ BUDGETBOT_CATEGORY_ALIASES: Dict[str, str] = {
     "vincom": "Shopping",
     "mua đồ": "Shopping",
     "sách": "Shopping",
+    "quà tặng": "Shopping",
+    "tặng quà": "Shopping",
+    "mua quà": "Shopping",
+    "mừng cưới": "Shopping",
+    "tiền mừng": "Shopping",
     # Utilities
     "utilities": "Utilities",
     "utility": "Utilities",
@@ -203,6 +212,12 @@ BUDGETBOT_CATEGORY_ALIASES: Dict[str, str] = {
     "viettel": "Utilities",
     "vnpt": "Utilities",
     "sawaco": "Utilities",
+    "tiền nhà": "Utilities",
+    "tiền trọ": "Utilities",
+    "tiền phòng": "Utilities",
+    "phòng trọ": "Utilities",
+    "thuê nhà": "Utilities",
+    "chung cư": "Utilities",
     # Entertainment
     "entertainment": "Entertainment",
     "giải trí": "Entertainment",
@@ -216,6 +231,7 @@ BUDGETBOT_CATEGORY_ALIASES: Dict[str, str] = {
     "nạp game": "Entertainment",
     "concert": "Entertainment",
     "steam": "Entertainment",
+    "gym": "Entertainment",
     # Health
     "health": "Health",
     "y tế": "Health",
@@ -229,7 +245,6 @@ BUDGETBOT_CATEGORY_ALIASES: Dict[str, str] = {
     "pharmacity": "Health",
     "long châu": "Health",
     "long chau": "Health",
-    "gym": "Health",
     # Subscriptions
     "subscriptions": "Subscriptions",
     "subscription": "Subscriptions",
@@ -257,11 +272,6 @@ BUDGETBOT_CATEGORY_ALIASES: Dict[str, str] = {
     "quỹ tiết kiệm": "Transfer",
     "trả nợ": "Transfer",
     "tra no": "Transfer",
-    "tiền nhà": "Transfer",
-    "tiền trọ": "Transfer",
-    "tiền phòng": "Transfer",
-    "phòng trọ": "Transfer",
-    "thuê nhà": "Transfer",
     "nạp ví": "Transfer",
     # Income
     "income": "Income",

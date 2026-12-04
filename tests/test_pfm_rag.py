@@ -805,11 +805,11 @@ def test_budgetbot_taxonomy_normalizer_vi_and_en():
     assert norm.extract_categories("Tháng này tiền ăn uống và cafe bao nhiêu?") == ["Food"]
     assert norm.extract_categories("Chi phí đi grab và đổ xăng") == ["Transport"]
     assert norm.extract_categories("Mua sắm shopee hết bao nhiêu?") == ["Shopping"]
-    assert norm.extract_categories("Tiền điện nước và internet fpt") == ["Utilities"]
+    assert norm.extract_categories("Tiền điện nước, internet fpt và tiền trọ") == ["Utilities"]
     assert norm.extract_categories("Xem phim CGV giải trí") == ["Entertainment"]
     assert norm.extract_categories("Mua thuốc nhà thuốc Long Châu") == ["Health"]
     assert norm.extract_categories("Gia hạn Netflix và Spotify") == ["Subscriptions"]
-    assert norm.extract_categories("Tiền trọ và chuyển khoản tiết kiệm") == ["Transfer"]
+    assert norm.extract_categories("Chuyển khoản tiết kiệm và trả nợ") == ["Transfer"]
     assert norm.extract_categories("Lương và thu nhập tháng này") == ["Income"]
     assert norm.extract_categories("Các khoản danh mục khác") == ["Other"]
 

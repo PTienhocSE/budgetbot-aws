@@ -24,22 +24,28 @@ _CACHED_CLASSIFIER = None
 CONFIDENCE_HIGH_THRESHOLD = 0.70
 CONFIDENCE_MEDIUM_THRESHOLD = 0.45
 
-# Food intent pattern to disambiguate street food / snacks / meals (e.g. mua xôi, ck 5k tiền xôi, tiền nhậu, bữa lẩu, uống cf)
+# Food intent pattern to disambiguate street food, meals, and grocery food purchases
 FOOD_INTENT_PATTERN = re.compile(
-    r"\b(xôi|xoi|bánh mì|banh mi|bún chả|bun cha|cơm tấm|com tam|phở|pho\s+bo|pho\s+ga|quan\s+pho|an\s+pho|hủ tiếu|hu tieu|bánh cuốn|banh cuon|trà sữa|tra sua|trà đá|tra da|cà phê|ca phe|cafe|coffee|cf|caphe|ăn sáng|an sang|ăn trưa|an trua|ăn tối|an toi|tiền ăn|tien an|bún bò|bun bo|cơm trưa|com trua|bữa lẩu|bua lau|tiền lẩu|tien lau|đi nhậu|di nhau|tiền nhậu|tien nhau|bữa nhậu|bua nhau|nhậu|ăn vặt|an vat)\b",
+    r"\b(xôi|xoi|bánh mì|banh mi|bún chả|bun cha|cơm tấm|com tam|phở|pho\s+bo|pho\s+ga|quan\s+pho|an\s+pho|hủ tiếu|hu tieu|bánh cuốn|banh cuon|trà sữa|tra sua|trà đá|tra da|cà phê|ca phe|cafe|coffee|cf|caphe|ăn sáng|an sang|ăn trưa|an trua|ăn tối|an toi|tiền ăn|tien an|bún bò|bun bo|cơm trưa|com trua|bữa lẩu|bua lau|tiền lẩu|tien lau|đi nhậu|di nhau|tiền nhậu|tien nhau|bữa nhậu|bua nhau|nhậu|ăn vặt|an vat|thực phẩm|thuc pham|rau củ|rau cu|thịt cá|thit ca|bách hóa xanh|bach hoa xanh|đi chợ|di cho|mua đồ ăn|mua do an)\b",
     re.I,
 )
 
 
-# Shopping intent pattern to disambiguate retail/gift purchases (e.g. chuyển khoản mua đồ, ck tiền mua hoa tặng quà)
+# Shopping intent pattern to disambiguate retail and gift purchases (all gifting expenses -> Shopping)
 SHOPPING_INTENT_PATTERN = re.compile(
-    r"\b(mua đồ|mua do|mua sắm|mua sam|mua áo|mua ao|mua quần|mua quan|mua giày|mua giay|mua sách|mua sach|mua hoa|bó hoa|bo hoa|hoa tươi|hoa tuoi|quà tặng|qua tang|tặng quà|tang qua|mua quà)\b",
+    r"\b(mua đồ|mua do|mua sắm|mua sam|mua áo|mua ao|mua quần|mua quan|mua giày|mua giay|mua sách|mua sach|mua hoa|bó hoa|bo hoa|hoa tươi|hoa tuoi|quà tặng|qua tang|tặng quà|tang qua|mua quà|mua qua|mừng cưới|mung cuoi|tiền mừng|tien mung|góp tiền sinh nhật|gop tien sinh nhat|quà sinh nhật|qua sinh nhat|biếu tặng|bieu tang|lì xì cho|li xi cho)\b",
     re.I,
 )
 
-# Transfer intent pattern for internal transfers, e-wallet top-ups/withdrawals, savings, debt, rent
+# Utilities intent pattern for housing rent, utility bills, and telecom fees
+UTILITIES_INTENT_PATTERN = re.compile(
+    r"\b(phòng trọ|phong tro|tiền phòng|tien phong|thuê nhà|thue nha|tiền nhà|tien nha|tiền trọ|tien tro|tiền điện|tien dien|tiền nước|tien nuoc|tiền mạng|tien mang|chung cư|chung cu)\b",
+    re.I,
+)
+
+# Transfer intent pattern for internal transfers, e-wallet top-ups/withdrawals, savings, and debt
 TRANSFER_INTENT_PATTERN = re.compile(
-    r"\b(trả nợ|tra no|cho vay|tạm ứng|tam ung|tiết kiệm|tiet kiem|nạp ví|nap vi|rút ví|rut vi|phòng trọ|phong tro|tiền phòng|tien phong|thuê nhà|thue nha|chuyển khoản nội bộ|chuyen khoan noi bo)\b",
+    r"\b(trả nợ|tra no|cho vay|tạm ứng|tam ung|tiết kiệm|tiet kiem|nạp ví|nap vi|rút ví|rut vi|chuyển khoản nội bộ|chuyen khoan noi bo)\b",
     re.I,
 )
 
@@ -63,7 +69,9 @@ FALLBACK_KEYWORDS = {
         "cơm", "com", "bún", "bun", "ăn uống", "an uong", "quán ăn", "quan an",
         "nhà hàng", "nha hang", "trà sữa", "tra sua", "phúc long", "phuc long",
         "kfc", "lotteria", "mcdonald", "xôi", "xoi", "bánh mì", "banh mi",
-        "nhậu", "tiền nhậu", "tien nhau", "bữa lẩu", "bua lau"
+        "nhậu", "tiền nhậu", "tien nhau", "bữa lẩu", "bua lau",
+        "thực phẩm", "thuc pham", "rau củ", "rau cu", "thịt cá", "thit ca",
+        "bách hóa xanh", "bach hoa xanh", "đi chợ", "di cho", "mua đồ ăn", "mua do an"
     ],
     "Transport": [
         "grab", "uber", " be ", "xanh sm", "taxi", "metro", "bus", "petrol", "shell",
@@ -72,19 +80,24 @@ FALLBACK_KEYWORDS = {
     ],
     "Shopping": [
         "shopee", "lazada", "tiki", "amazon", "store", "mall", "vincom", "shop",
-        "siêu thị", "sieu thi", "mua sắm", "mua sam", "bách hóa", "winmart",
+        "siêu thị", "sieu thi", "mua sắm", "mua sam", "winmart",
         "coopmart", "lotte mart", "aeon", "big c", "topmarket",
         "mua đồ", "mua do", "mua áo", "mua ao", "mua quần", "mua quan", "mua sách", "mua sach",
-        "mua hoa", "bó hoa", "bo hoa", "quà tặng", "qua tang", "tặng quà", "tang qua", "mua quà"
+        "mua hoa", "bó hoa", "bo hoa", "quà tặng", "qua tang", "tặng quà", "tang qua", "mua quà",
+        "mua qua", "mừng cưới", "mung cuoi", "tiền mừng", "tien mung",
+        "quà sinh nhật", "qua sinh nhat", "biếu tặng", "bieu tang", "lì xì cho", "li xi cho"
     ],
     "Utilities": [
         "electric", "evn", "water", "internet", "viettel", "vnpt", "fpt", "utility",
         "tiền điện", "tien dien", "tiền nước", "tien nuoc", "tiền mạng", "tien mang",
-        "sawaco", "mobifone", "vinaphone"
+        "sawaco", "mobifone", "vinaphone", "phòng trọ", "phong tro", "thuê nhà", "thue nha",
+        "tiền nhà", "tien nha", "tiền trọ", "tien tro", "tiền phòng", "tien phong",
+        "chung cư", "chung cu"
     ],
     "Entertainment": [
         "cinema", "cgv", "lotte cinema", "concert", "game", "steam", "nintendo",
-        "rạp phim", "rap phim", "vé xem phim", "ve xem phim", "karaoke", "du lịch"
+        "rạp phim", "rap phim", "vé xem phim", "ve xem phim", "karaoke", "du lịch",
+        "gym", "california fitness", "fit24"
     ],
     "Health": [
         "pharmacy", "hospital", "clinic", "guardian", "long chau", "medlatec",
@@ -95,7 +108,7 @@ FALLBACK_KEYWORDS = {
         "transfer to", "transfer from", "moved to savings",
         "chuyển khoản", "chuyen khoan", "chuyển tiền", "chuyen tien", "chuyển sang",
         "nạp ví", "nap vi", "rút ví", "rut vi", "tiết kiệm", "tiet kiem",
-        "trả nợ", "tra no", "cho vay", "phòng trọ", "phong tro", "thuê nhà", "thue nha"
+        "trả nợ", "tra no", "cho vay"
     ],
 }
 
@@ -180,7 +193,8 @@ def predict_transaction(
     if X_vec_unacc.nnz > X_vec.nnz:
         X_vec = X_vec_unacc
 
-    is_income_keyword = any(kw in lower_desc for kw in FALLBACK_KEYWORDS["Income"])
+    is_gift_giving = any(kw in lower_desc for kw in ("lì xì cho", "li xi cho", "mừng cưới", "mung cuoi", "tặng quà", "tang qua"))
+    is_income_keyword = (not is_gift_giving) and any(kw in lower_desc for kw in FALLBACK_KEYWORDS["Income"])
 
     # Check if vocabulary match exists
     if X_vec.nnz == 0:
@@ -202,6 +216,15 @@ def predict_transaction(
                 "confidence": 0.88,
                 "confidence_level": "high",
                 "engine": "shopping_intent_heuristic",
+            }
+        if not is_income_keyword and (amount_num is None or amount_num <= 0) and (
+            UTILITIES_INTENT_PATTERN.search(raw_desc) or UTILITIES_INTENT_PATTERN.search(cleaned_unaccented)
+        ):
+            return {
+                "category": "Utilities",
+                "confidence": 0.88,
+                "confidence_level": "high",
+                "engine": "utilities_intent_heuristic",
             }
 
         # Check rule heuristics / fallback keywords before returning generic Other
@@ -263,6 +286,12 @@ def predict_transaction(
         confidence_val = max(confidence_val, 0.88)
         engine_name = "shopping_intent_heuristic"
     elif not is_income_keyword and (amount_num is None or amount_num <= 0) and (
+        UTILITIES_INTENT_PATTERN.search(raw_desc) or UTILITIES_INTENT_PATTERN.search(cleaned_unaccented)
+    ):
+        predicted_category = "Utilities"
+        confidence_val = max(confidence_val, 0.88)
+        engine_name = "utilities_intent_heuristic"
+    elif not is_income_keyword and (amount_num is None or amount_num <= 0) and (
         TRANSFER_INTENT_PATTERN.search(raw_desc) or TRANSFER_INTENT_PATTERN.search(cleaned_unaccented)
     ):
         predicted_category = "Transfer"
@@ -272,7 +301,7 @@ def predict_transaction(
     # Business heuristic: Amount sign check
     # If amount is strictly positive and description mentions income keywords
     if amount_num is not None and amount_num > 0:
-        if any(kw in lower_desc for kw in FALLBACK_KEYWORDS["Income"]):
+        if is_income_keyword:
             predicted_category = "Income"
             confidence_val = max(confidence_val, 0.95)
             engine_name = "income_heuristic"

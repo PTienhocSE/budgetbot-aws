@@ -167,6 +167,9 @@ TEMPLATES: dict[str, list[tuple[str, tuple[int, int]]]] = {
         ("BURGER KING {location}", (79_000, 280_000)),
         ("BEAMIN ORDER {food_item}", (45_000, 220_000)),
         ("LAZYFOOD {merchant} ORDER", (50_000, 180_000)),
+        ("WinMart+ {location} mua thuc pham", (95_000, 580_000)),
+        ("Big C / Tops Market rau cu qua", (180_000, 980_000)),
+        ("Bach Hoa Xanh mua thit ca {location}", (85_000, 420_000)),
     ],
 
     # ── Transport ────────────────────────────────────────────────────────────
@@ -210,9 +213,7 @@ TEMPLATES: dict[str, list[tuple[str, tuple[int, int]]]] = {
         ("Lazada order {tx_code}", (89_000, 950_000)),
         ("Tiki mua sach va do gia dung", (120_000, 780_000)),
         ("TikTok Shop mua quan ao thoi trang", (150_000, 650_000)),
-        ("WinMart+ {location} mua thuc pham", (95_000, 580_000)),
         ("Co.opmart {location} sieu thi cuoi tuan", (250_000, 1_600_000)),
-        ("Big C / Tops Market rau cu qua", (180_000, 980_000)),
         ("Lotte Mart {location}", (220_000, 1_450_000)),
         ("Aeon Mall {location} mua sam", (350_000, 2_500_000)),
         ("Uniqlo {mall} mua ao khoac", (499_000, 1_890_000)),
@@ -223,7 +224,8 @@ TEMPLATES: dict[str, list[tuple[str, tuple[int, int]]]] = {
         ("Dien May Xanh noi com dien {location}", (450_000, 2_200_000)),
         ("Hasaki Beauty & Clinic my pham {location}", (180_000, 950_000)),
         ("Guardian mua do cham soc ca nhan {location}", (120_000, 540_000)),
-        ("Bach Hoa Xanh mua thit ca {location}", (85_000, 420_000)),
+        ("Chuyen khoan gop tien sinh nhat {name}", (100_000, 300_000)),
+        ("Mua hoa tang qua sinh nhat {name}", (200_000, 800_000)),
         ("Nha sach Phuong Nam mua dung cu hoc tap", (65_000, 320_000)),
         ("Decathlon mua do the thao {location}", (199_000, 1_290_000)),
         # Dạng không dấu
@@ -266,6 +268,8 @@ TEMPLATES: dict[str, list[tuple[str, tuple[int, int]]]] = {
         ("TT CUOC VNPT THANG {month}", (187_000, 374_000)),
         ("TT CUOC TRUYEN HINH CAP THANG {month}", (150_000, 330_000)),
         ("TT CUOC VINAPHONE THANG {month}", (100_000, 400_000)),
+        ("Chuyen tien tra tien phong tro thang {month} cho {name}", (2_500_000, 6_500_000)),
+        ("CK tien thue nha thang {month} cho {name}", (2_500_000, 8_000_000)),
     ],
 
     # ── Entertainment ────────────────────────────────────────────────────────
@@ -386,8 +390,6 @@ TEMPLATES: dict[str, list[tuple[str, tuple[int, int]]]] = {
         ("Rut tien tu vi MoMo ve tai khoan ngan hang", (200_000, 5_000_000)),
         ("Chuyen tien vao tai khoan Tiet kiem online {tx_code}", (1_000_000, 20_000_000)),
         ("MBBank chuyen tien mien phi Napas 247 cho {name}", (100_000, 4_500_000)),
-        ("Chuyen tien tra tien phong tro thang {month} cho {name}", (2_500_000, 6_500_000)),
-        ("Chuyen khoan gop tien sinh nhat {name}", (100_000, 300_000)),
         ("Chuyen tien den STK {tx_code}", (50_000, 2_000_000)),
         ("Chuyen tien thanh toan tien vay tieu dung {tx_code}", (800_000, 3_500_000)),
         ("Chuyen tien noi bo sang tai khoan thanh toan phu {tx_code}", (500_000, 5_000_000)),
@@ -403,7 +405,6 @@ TEMPLATES: dict[str, list[tuple[str, tuple[int, int]]]] = {
         ("MoMo chuyen tien {name} {tx_code}", (50_000, 3_000_000)),
         ("Nap tien vi ZaloPay thang {month}", (100_000, 3_000_000)),
         ("Rut tien vi ZaloPay ve ngan hang {tx_code}", (200_000, 5_000_000)),
-        ("CK tien thue nha thang {month} cho {name}", (2_500_000, 8_000_000)),
         ("Chuyen tien cho vay tam ung {name} {tx_code}", (200_000, 2_000_000)),
     ],
 
