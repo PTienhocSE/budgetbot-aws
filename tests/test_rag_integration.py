@@ -491,3 +491,91 @@ def test_postgres_userstore_connection_pool_and_db_adapter():
     assert len(txs) == 1
     assert txs[0].amount == 35000.0 and txs[0].is_income is False
     assert returned == [False]
+
+
+def test_comparative_query_embeds_once_and_survives_embedding_outage(tmp_path):
+    """Comparative queries should embed the query once and fall back to SQL if embeddings fail."""
+    from pfm_rag.adapters.providers import MockEmbeddingProvider, MockLLMProvider, ProviderError
+    from pfm_rag.adapters.vector import ChromaVectorAdapter
+    from pfm_rag.engine import BudgetRAGEngine
+    from pfm_rag.normalizer import VietnameseNormalizer
+    from src.adapters.userstore import SQLiteUserStore
+
+    store = SQLiteUserStore(str(tmp_path / "comp_embed.db"))
+    try:
+        uid = "u_comp_once"
+        store.add_transaction(uid, {"date": "2026-04-10", "description": "Com", "amount": -100000.0, "category": "Food"})
+        store.add_transaction(uid, {"date": "2026-05-10", "description": "Pho", "amount": -150000.0, "category": "Food"})
+
+        class _CountingEmb(MockEmbeddingProvider):
+            def __init__(self):
+                super().__init__(dim=384)
+                self.single_calls = 0
+                self.fail_single = False
+
+            def embed_text(self, text: str):
+                self.single_calls += 1
+                if self.fail_single:
+                    raise ProviderError("Embedding server timed out")
+                return super().embed_text(text)
+
+        emb = _CountingEmb()
+        engine = BudgetRAGEngine(
+            db_adapter=BudgetBotDatabaseAdapter(store),
+            vector_adapter=ChromaVectorAdapter(embedding_provider=emb, collection_name="test_comp_once"),
+            llm_provider=MockLLMProvider(),
+            embedding_provider=emb,
+            normalizer=VietnameseNormalizer(reference_time=datetime(2026, 5, 20), taxonomy="budgetbot"),
+        )
+        engine.reindex_user(uid)
+        assert emb.single_calls == 0
+
+        resp = engine.ask(uid, "Tóm tắt xu hướng chi tiêu giúp tôi")
+        assert emb.single_calls == 1
+        assert resp.metrics["difference_amount"] == 50000.0
+
+        # Embedding outage must NOT break SQL-verified chat
+        emb.fail_single = True
+        resp2 = engine.ask(uid, "Tóm tắt xu hướng chi tiêu giúp tôi")
+        assert resp2.metrics["difference_amount"] == 50000.0
+        assert resp2.answer
+    finally:
+        store.conn.close()
+
+
+def test_llm_retry_timeout_falls_back_to_deterministic_summary(tmp_path):
+    """If attempt 1 triggers a retry and attempt 2 fails with ProviderError, return deterministic summary."""
+    from pfm_rag.adapters.providers import MockEmbeddingProvider, ProviderError
+    from pfm_rag.adapters.vector import ChromaVectorAdapter
+    from pfm_rag.engine import BudgetRAGEngine
+    from pfm_rag.normalizer import VietnameseNormalizer
+    from src.adapters.userstore import SQLiteUserStore
+
+    store = SQLiteUserStore(str(tmp_path / "llm_retry_fb.db"))
+    try:
+        uid = "u_retry_fb"
+        store.add_transaction(uid, {"date": "2026-05-10", "description": "Pho", "amount": -150000.0, "category": "Food"})
+
+        class _FlakyRetryLLM:
+            def __init__(self):
+                self.calls = 0
+
+            def generate(self, prompt: str, system_prompt=None):
+                self.calls += 1
+                if self.calls == 1:
+                    return "Tháng này bạn đã chi 999.999đ."
+                raise ProviderError("Upstream tunnel timeout on retry")
+
+        emb = MockEmbeddingProvider()
+        engine = BudgetRAGEngine(
+            db_adapter=BudgetBotDatabaseAdapter(store),
+            vector_adapter=ChromaVectorAdapter(embedding_provider=emb, collection_name="test_retry_fb"),
+            llm_provider=_FlakyRetryLLM(),
+            embedding_provider=emb,
+            normalizer=VietnameseNormalizer(reference_time=datetime(2026, 5, 20), taxonomy="budgetbot"),
+        )
+        resp = engine.ask(uid, "Tháng này chi bao nhiêu?")
+        assert resp.verification_status == "failed"
+        assert "150.000 VNĐ" in resp.answer
+    finally:
+        store.conn.close()

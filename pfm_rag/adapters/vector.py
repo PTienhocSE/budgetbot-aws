@@ -43,6 +43,7 @@ class VectorStoreAdapter(ABC):
         category: Optional[str] = None,
         period: Optional[str] = None,
         categories: Optional[List[str]] = None,
+        query_embedding: Optional[List[float]] = None,
     ) -> List[AggregatedChunk]:
         pass
 
@@ -148,11 +149,13 @@ class ChromaVectorAdapter(VectorStoreAdapter):
         category: Optional[str] = None,
         period: Optional[str] = None,
         categories: Optional[List[str]] = None,
+        query_embedding: Optional[List[float]] = None,
     ) -> List[AggregatedChunk]:
         if self.collection.count() == 0:
             return []
 
-        query_embedding = self.embedding_provider.embed_text(query_text)
+        if query_embedding is None:
+            query_embedding = self.embedding_provider.embed_text(query_text)
 
         # Enforce non-bypassable user_id tenant partition
         conditions: List[Dict[str, Any]] = [{"user_id": user_id}]

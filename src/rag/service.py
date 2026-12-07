@@ -20,6 +20,7 @@ from pfm_rag.adapters.providers import (
     MockLLMProvider,
     OpenAIEmbeddingProvider,
     OpenAILLMProvider,
+    ProviderError,
     SentenceTransformerEmbeddingProvider,
 )
 from pfm_rag.adapters.vector import ChromaVectorAdapter
@@ -231,7 +232,14 @@ class BudgetBotRAGService:
             if not self.engine.vector_store.has_user_chunks(user_id):
                 txs = self.db_adapter.get_transactions(user_id)
                 if txs:
-                    self.engine.reindex_user(user_id)
+                    try:
+                        self.engine.reindex_user(user_id)
+                    except (ProviderError, TimeoutError) as exc:
+                        logger.warning(
+                            "Non-fatal lazy RAG backfill skipped for user '%s': %s",
+                            user_id,
+                            exc,
+                        )
 
     def sync_after_create(self, user_id: str, txn: Optional[Dict[str, Any]]) -> None:
         info = self._extract_period_and_category(txn)

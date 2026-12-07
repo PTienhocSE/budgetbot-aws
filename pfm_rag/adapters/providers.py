@@ -77,8 +77,8 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         base_url: Optional[str] = None,
-        timeout: float = 60.0,
-        max_retries: int = 2,
+        timeout: float = 35.0,
+        max_retries: int = 1,
     ):
         from openai import OpenAI
 
@@ -123,15 +123,20 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         if self.base_url:
             client_kwargs["base_url"] = self.base_url
         self.client = OpenAI(**client_kwargs)
+        self._cached_model: Optional[Tuple[int, str]] = None
 
     def _resolve_model(self) -> str:
         if self.model and self.model.lower() != "auto":
             return self.model
+        client_id = id(self.client)
+        if self._cached_model and self._cached_model[0] == client_id:
+            return self._cached_model[1]
         try:
             models_resp = self.client.models.list()
             data = getattr(models_resp, "data", None) or []
             picked = _pick_active_model_id(data)
             if picked:
+                self._cached_model = (client_id, picked)
                 return picked
         except Exception as exc:
             logger.debug("Could not auto-detect active embedding model from %s/models: %s", self.base_url, exc)
@@ -372,8 +377,8 @@ class LangChainLLMProvider(LLMProvider):
         model: Optional[str] = None,
         base_url: Optional[str] = None,
         temperature: float = 0.2,
-        timeout: float = 120.0,
-        max_retries: int = 2,
+        timeout: float = 90.0,
+        max_retries: int = 1,
         model_resolver: Optional[Callable[[], str]] = None,
     ):
         try:
@@ -646,6 +651,8 @@ class LangChainLLMProvider(LLMProvider):
                 return picked
         except Exception as exc:
             logger.debug("Could not auto-detect active model from %s/models: %s", self.base_url, exc)
+        if self.active_model and self.active_model != "default":
+            return self.active_model
         return "default"
 
     def _build_openai_chat_model(self, target_model: str) -> object:

@@ -110,6 +110,9 @@ function Chat() {
       try {
         const historyPayload = [];
         for (const h of chatHistory) {
+          if (h.status === 'error') {
+            continue;
+          }
           if (historyPayload.length === 0 && h.sender === 'bot') {
             continue;
           }
@@ -119,7 +122,11 @@ function Chat() {
           });
         }
 
-        const res = await apiClient.post('/chat', { message: msg, history: historyPayload });
+        const res = await apiClient.post(
+          '/chat',
+          { message: msg, history: historyPayload },
+          { timeout: 120000 }
+        );
         setChatHistory(prev => [
           ...prev,
           {
@@ -132,9 +139,13 @@ function Chat() {
           }
         ]);
       } catch (err) {
-        setChatHistory(prev => [...prev, { sender: 'bot', text: t('chat.error_connect') }]);
+        console.error('Ask AI error:', err);
+        const detail = err.response?.data?.detail || err.message;
+        const errText = detail ? `${t('chat.error_connect')} (${detail})` : t('chat.error_connect');
+        setChatHistory(prev => [...prev, { sender: 'bot', status: 'error', text: errText }]);
+      } finally {
+        setChatLoading(false);
       }
-      setChatLoading(false);
     } else {
       if (!txnInput.trim()) return;
       const msg = txnInput.trim();
@@ -170,9 +181,13 @@ function Chat() {
           }]);
         }
       } catch (err) {
-        setTxnHistory(prev => [...prev, { sender: 'bot', text: t('chat.error_connect') }]);
+        console.error('Chat transaction error:', err);
+        const detail = err.response?.data?.detail || err.message;
+        const errText = detail ? `${t('chat.error_connect')} (${detail})` : t('chat.error_connect');
+        setTxnHistory(prev => [...prev, { sender: 'bot', status: 'error', text: errText }]);
+      } finally {
+        setTxnLoading(false);
       }
-      setTxnLoading(false);
     }
   };
 

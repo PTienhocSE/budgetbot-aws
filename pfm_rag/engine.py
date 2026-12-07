@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+import inspect
 import logging
 import os
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -20,6 +21,7 @@ from pfm_rag.adapters.providers import (
     MockLLMProvider,
     OpenAIEmbeddingProvider,
     OpenAILLMProvider,
+    ProviderError,
     SentenceTransformerEmbeddingProvider,
 )
 from pfm_rag.adapters.vector import (
@@ -368,6 +370,60 @@ class BudgetRAGEngine:
             return expense_cats, False
         return None, True
 
+    def _safe_embed_query(self, query_text: str) -> Tuple[Optional[List[float]], bool]:
+        """Pre-embeds a query once for multi-scope lookups; skips if store is empty or embedding fails."""
+        collection = getattr(self.vector_store, "collection", None)
+        if collection is not None and hasattr(collection, "count"):
+            try:
+                if collection.count() == 0:
+                    return None, True
+            except Exception:
+                pass
+        try:
+            return self.embedding_provider.embed_text(query_text), False
+        except ProviderError as exc:
+            logger.warning(
+                "Non-fatal query embedding failure (continuing with SQL-verified metrics): %s",
+                exc,
+            )
+            return None, True
+
+    def _safe_vector_query(
+        self,
+        user_id: str,
+        query_text: str,
+        *,
+        top_k: int = 4,
+        category: Optional[str] = None,
+        period: Optional[str] = None,
+        categories: Optional[List[str]] = None,
+        query_embedding: Optional[List[float]] = None,
+    ) -> List[AggregatedChunk]:
+        """Queries ChromaDB while letting SQL-verified paths succeed if remote embeddings fail."""
+        kwargs: Dict[str, Any] = {
+            "top_k": top_k,
+            "category": category,
+            "period": period,
+            "categories": categories,
+        }
+        try:
+            sig = inspect.signature(self.vector_store.query)
+            if query_embedding is not None and "query_embedding" in sig.parameters:
+                kwargs["query_embedding"] = query_embedding
+        except (TypeError, ValueError):
+            pass
+
+        try:
+            return self.vector_store.query(user_id, query_text, **kwargs)
+        except VectorDimensionMismatchError:
+            raise
+        except ProviderError as exc:
+            logger.warning(
+                "Non-fatal vector retrieval failure (continuing with SQL-verified metrics): %s",
+                exc,
+            )
+            return []
+
     def _build_comparative_context(
         self,
         user_id: str,
@@ -385,6 +441,7 @@ class BudgetRAGEngine:
         evidence: List[Transaction] = []
 
         per_period_evidence_limit = max(3, 10 // max(1, len(scopes)))
+        query_embedding, skip_vector = self._safe_embed_query(norm_query.original_query)
 
         for scope in scopes:
             m = self.db.compute_period_metrics(
@@ -392,16 +449,18 @@ class BudgetRAGEngine:
             )
             period_metrics_list.append((scope, m))
 
-            vector_period = scope.period_key if _is_monthly_period_key(scope.period_key) else None
-            all_chunks.extend(
-                self.vector_store.query(
-                    user_id,
-                    norm_query.original_query,
-                    top_k=2,
-                    categories=target_cats,
-                    period=vector_period,
+            if not skip_vector:
+                vector_period = scope.period_key if _is_monthly_period_key(scope.period_key) else None
+                all_chunks.extend(
+                    self._safe_vector_query(
+                        user_id,
+                        norm_query.original_query,
+                        top_k=2,
+                        categories=target_cats,
+                        period=vector_period,
+                        query_embedding=query_embedding,
+                    )
                 )
-            )
             period_txs = self.db.get_transactions(
                 user_id, scope.start_date, scope.end_date, categories=target_cats
             )
@@ -492,7 +551,7 @@ class BudgetRAGEngine:
             if not target_cats and _is_monthly_period_key(primary_scope.period_key)
             else None
         )
-        chunks = self.vector_store.query(
+        chunks = self._safe_vector_query(
             user_id,
             norm_query.original_query,
             top_k=4,
@@ -707,7 +766,29 @@ class BudgetRAGEngine:
         rejected_draft: Optional[str] = None
 
         for attempt in range(2):
-            draft_answer = self.llm.generate(user_prompt, system_prompt)
+            try:
+                draft_answer = self.llm.generate(user_prompt, system_prompt)
+            except ProviderError as exc:
+                if attempt == 0:
+                    raise
+                logger.warning(
+                    "LLM retry attempt %d failed (%s); falling back to deterministic verified summary.",
+                    attempt + 1,
+                    exc,
+                )
+                verification_passed = False
+                break
+
+            if not draft_answer or not draft_answer.strip():
+                verification_passed = False
+                faithfulness = 0.0
+                discrepancies = ["Mô hình không trả về nội dung văn bản."]
+                user_prompt += (
+                    "\n\n[CẢNH BÁO TỪ HỆ THỐNG]: Câu trả lời vừa rồi bị trống. "
+                    "Hãy viết câu trả lời trực tiếp, ngắn gọn bằng văn bản dựa trên SỐ LIỆU ĐỐI CHIẾU XÁC THỰC."
+                )
+                continue
+
             verification_passed, faithfulness, discrepancies = FaithfulnessVerifier.verify(
                 draft_answer, metrics, evidence
             )
@@ -721,8 +802,8 @@ class BudgetRAGEngine:
                 "Hãy viết lại câu trả lời và CHỈ sử dụng chính xác các con số trong phần SỐ LIỆU ĐỐI CHIẾU XÁC THỰC."
             )
 
-        if not verification_passed:
-            # ADR 0010 Step 4: Replace hallucinated draft with verified deterministic summary
+        if not verification_passed or not draft_answer.strip():
+            # ADR 0010 Step 4: Replace hallucinated or empty draft with verified deterministic summary
             status = "failed"
             rejected_draft = draft_answer.strip()
             draft_answer = self._build_deterministic_fallback_answer(norm_query, metrics, evidence)
