@@ -15,17 +15,22 @@ Tài liệu này định nghĩa rõ **mục đích cốt lõi**, **phạm vi áp
 | 5 | **`Entertainment`** | Giải trí & Thể thao | Chi (`-`) | Chi phí vui chơi, giải trí, du lịch, sự kiện, trò chơi **và rèn luyện thể thao**. | `vé xem phim CGV`, `Steam game`, `nạp Valorant`, `concert`, `karaoke`, `du lịch Đà Lạt`, `phòng gym California/Fit24`, `bida/bowling` |
 | 6 | **`Health`** | Y tế & Sức khỏe | Chi (`-`) | Chi phí khám chữa bệnh, thuốc men, xét nghiệm, nha khoa, kính thuốc, tiêm chủng và bảo hiểm sức khỏe. | `Nhà thuốc Long Châu`, `Pharmacity`, `bệnh viện Bạch Mai/Chợ Rẫy`, `Medlatec`, `tiêm ngừa VNVC`, `bảo hiểm sức khỏe Bảo Việt` |
 | 7 | **`Subscriptions`** | Dịch vụ số định kỳ | Chi (`-`) | Các gói thuê bao phần mềm, nội dung số, lưu trữ đám mây và công cụ AI trả phí theo chu kỳ tháng/năm. | `Netflix`, `Spotify`, `YouTube Premium`, `iCloud`, `Google One`, `ChatGPT Plus`, `Claude Pro`, `Cursor Pro`, `GitHub Copilot`, `Canva Pro` |
-| 8 | **`Income`** | Thu nhập | Thu (`+`) | Mọi dòng tiền **đi vào** làm tăng tài sản ròng: lương, thưởng, freelance, lãi tiết kiệm, cổ tức, hoàn tiền (refund), bán đồ cũ, **nhận lì xì / được tặng tiền**. | `Lương tháng 05`, `thưởng KPI`, `hoàn tiền Shopee`, `lãi tiết kiệm`, `nhận lì xì đầu năm`, `thu nhập Upwork` |
-| 9 | **`Transfer`** | Chuyển khoản & Điều chuyển | Trung tính / Chi (`-`) | Chuyển tiền giữa các tài khoản/ví của bản thân, gửi tiết kiệm, hoặc chuyển khoản P2P không gắn với mục đích tiêu dùng cụ thể (trả nợ, cho vay, tạm ứng, CK tên người). | `CK đến Nguyễn Văn A`, `nạp ví MoMo`, `rút ví ZaloPay`, `chuyển tiền tiết kiệm`, `trả nợ bạn`, `cho vay tạm ứng` |
+| 8 | **`Income`** | Thu nhập | Thu (`+`) | Mọi dòng tiền **đi vào** từ bên ngoài làm tăng tài sản hoặc tiền nhận vào túi: lương, thưởng, freelance, lãi tiết kiệm, cổ tức, hoàn tiền (refund), bán đồ cũ, **nhận lì xì / được cho tặng tiền**, **người khác trả nợ cho mình (thu nợ)**, **CK dương từ người khác**. | `Lương tháng 05`, `thưởng KPI`, `hoàn tiền Shopee`, `lãi tiết kiệm`, `nhận lì xì đầu năm`, `được cho tiền`, `mẹ cho 500k`, `Minh trả nợ 300k`, `CK từ Nguyễn Văn A` |
+| 9 | **`Transfer`** | Chuyển khoản & Điều chuyển | Hai chiều (`-` / `+`) | Chuyển tiền giữa các tài khoản/ví của bản thân (`nạp/rút ví`, `tiết kiệm`), **đi vay mượn (`+`)**, hoặc chuyển khoản P2P không gắn mục đích tiêu dùng cụ thể (**mình đi trả nợ**, cho vay, tạm ứng, CK cho người khác `-`). | `CK đến Nguyễn Văn A`, `CK cho Nam`, `nạp ví MoMo`, `rút ví ZaloPay (+)`, `chuyển tiền tiết kiệm`, `vay Nghĩa 500k (+)`, `trả nợ bạn (-)`, `cho vay tạm ứng (-)` |
 | 10 | **`Other`** | Khác / Chưa rõ | Chi (`-`) / Không xác định | Phí ngân hàng, rút tiền mặt ATM, quyên góp từ thiện, hoặc giao dịch chỉ có mã ngân hàng mờ không đủ ngữ nghĩa phân loại. | `Phí SMS Banking`, `phí duy trì thẻ`, `rút tiền ATM`, `quyên góp từ thiện`, `FT2601029484910`, `TRX998123` |
 
 ---
 
 ## 2. Nguyên Tắc Phân Tách Ranh Giới Quan Trọng (Disambiguation Rules)
 
-1. **Tặng quà / Biếu tặng (`Shopping` vs `Transfer` vs `Income`):**
-   - **Chi tiền tặng quà** (mua hoa, mua quà, tặng quà sinh nhật, chuyển khoản mừng cưới, góp tiền sinh nhật, lì xì cho người khác) $\rightarrow$ **`Shopping`**.
-   - **Nhận tiền quà / lì xì** (nhận lì xì, được tặng tiền, số tiền dương `+`) $\rightarrow$ **`Income`**.
+1. **Tặng quà / Cho tiền / Vay & Trả nợ / CK (`Shopping` vs `Transfer` vs `Income`):**
+   - **Chi tiền tặng quà** (mua hoa, mua quà, tặng quà sinh nhật, chuyển khoản mừng cưới, góp tiền sinh nhật, lì xì cho người khác) $\rightarrow$ **`Shopping`** (`-`).
+   - **Được cho / tặng tiền** (được cho tiền, mẹ cho, bố cho, được tặng, nhận lì xì, số tiền dương `+`) $\rightarrow$ **`Income`** (`+`).
+   - **Người khác trả nợ cho mình** (được trả nợ, thu nợ, `[tên người] trả nợ`) $\rightarrow$ **`Income`** (`+`).
+   - **CK dương từ bên ngoài** (sao kê ghi có `+` từ người khác, `"CK từ [tên]"`, `"+500k ck"`) $\rightarrow$ **`Income`** (`+`).
+   - **Đi vay / mượn tiền từ người khác** (`"vay Nghĩa 500k"`, `"mượn bạn 1tr"`) hoặc **rút ví / chuyển khoản nội bộ của chính mình** $\rightarrow$ **`Transfer`** (`+`).
+   - **Mình đi trả nợ / cho vay / CK cho người khác** (trả nợ bạn, trả nợ thẻ, cho vay, tạm ứng, CK cho Nam) $\rightarrow$ **`Transfer`** (`-`).
+   - **Câu nhập nhanh mơ hồ chiều dòng tiền** (ví dụ chỉ ghi `"trả nợ 500k"`, `"cho 200k"`, `"ck 500k"` không kèm dấu `+/-` hoặc chủ thể) $\rightarrow$ Hệ thống hỏi lại người dùng chọn **Thu nhập (`+`)** hoặc **Chi tiêu / Chuyển khoản (`-`)** trước khi lưu.
 2. **Nhà ở & Phòng trọ (`Utilities` vs `Transfer`):**
    - Dù thanh toán bằng chuyển khoản ngân hàng, giao dịch ghi rõ **`tiền thuê nhà`**, **`phòng trọ`**, **`tiền phòng`**, **`phí chung cư`** $\rightarrow$ **`Utilities`** (không rơi vào `Transfer`).
 3. **Siêu thị (`Food` vs `Shopping`):**

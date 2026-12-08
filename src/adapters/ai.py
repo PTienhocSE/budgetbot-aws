@@ -31,7 +31,9 @@ class LocalAI:
             "salary", "deposit credit", "payroll", "incoming transfer", "bonus",
             "lương", "luong", "thu nhập", "thu nhap", "tiền thưởng", "tien thuong",
             "nhận tiền", "nhan tien", "tra luong", "nhận chuyển khoản", "nhan chuyen khoan",
-            "hoàn tiền", "hoan tien", "lì xì", "li xi"
+            "nhận ck", "nhan ck", "hoàn tiền", "hoan tien", "lì xì", "li xi",
+            "được cho", "duoc cho", "dc cho", "được tặng", "duoc tang",
+            "được trả nợ", "duoc tra no", "thu nợ", "thu no"
         ],
         "Subscriptions": [
             "subscription", "netflix", "spotify", "openai", "chatgpt", "anthropic",
@@ -96,6 +98,26 @@ class LocalAI:
         return bool(re.search(rf"(?<!\w){re.escape(kw.strip())}(?!\w)", text_lower))
 
     def categorize(self, description: str, amount: float, date: str) -> dict:
+        from src.nlp.predictor import detect_cashflow_intent, predict_transaction
+
+        cashflow = detect_cashflow_intent(description, amount=amount)
+        if cashflow["intent"] == "income" and (amount is None or amount >= 0):
+            return {
+                "category": "Income",
+                "confidence": "high",
+                "confidence_level": "high",
+                "confidence_score": 0.95,
+                "engine": "local",
+            }
+        if cashflow["intent"] in ("transfer_in", "transfer_out"):
+            return {
+                "category": "Transfer",
+                "confidence": "high",
+                "confidence_level": "high",
+                "confidence_score": 0.90,
+                "engine": "local",
+            }
+
         desc_lower = description.lower()
         for category, keywords in self.KEYWORDS.items():
             if category == "Income" and amount is not None and amount < 0:

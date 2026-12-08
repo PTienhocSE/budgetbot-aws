@@ -43,9 +43,74 @@ UTILITIES_INTENT_PATTERN = re.compile(
     re.I,
 )
 
-# Transfer intent pattern for internal transfers, e-wallet top-ups/withdrawals, savings, and debt
+# Gift-giving pattern (outgoing gifts) — checked AFTER incoming gift/repayment rules
+GIFT_GIVING_PATTERN = re.compile(
+    r"\b(lì xì cho|li xi cho|mừng cưới|mung cuoi|tặng quà|tang qua|mua quà|mua qua|quà tặng|qua tang|biếu|bieu)\b",
+    re.I,
+)
+
+# Explicit incoming keywords & patterns (salary, bonus, refund, gift received, debt repayment received)
+INCOME_EXPLICIT_PATTERN = re.compile(
+    r"\b(salary|deposit credit|payroll|incoming transfer|bonus|refund|freelance|"
+    r"lương|luong|thu nhập|thu nhap|tiền thưởng|tien thuong|thưởng|thuong|"
+    r"nhận tiền|nhan tien|trả lương|tra luong|nhận chuyển khoản|nhan chuyen khoan|"
+    r"nhận ck|nhan ck|hoàn tiền|hoan tien|lãi tiết kiệm|lai tiet kiem|cổ tức|co tuc|"
+    r"nhận lì xì|nhan li xi|được lì xì|duoc li xi|tiền về|tien ve|"
+    r"(?:được|duoc|dc)\s+(?:cho|tặng|tang|biếu|bieu|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|ck)|"
+    r"(?:được|duoc|dc|nhận|nhan|thu|đòi|doi)\s+(?:tiền\s+|tien\s+)?trả nợ|"
+    r"(?:được|duoc|dc|nhận|nhan|thu|đòi|doi)\s+(?:tiền\s+|tien\s+)?tra no|"
+    r"thu nợ|thu no|đòi nợ|doi no|hoàn nợ|hoan no|trả lại nợ|tra lai no|"
+    r"trả nợ\s+(?:cho\s+)?(?:mình|minh|tôi|toi|em|con))\b",
+    re.I,
+)
+
+# Family / person giving money to the user: e.g. "mẹ cho 500k", "bố ck cho 1tr", "bạn cho tiền"
+GIVER_TO_USER_PATTERN = re.compile(
+    r"^(?:(?:hôm nay|hom nay|hôm qua|hom qua|hôm kia|hom kia|mới|moi|vừa|vua)\s+)?"
+    r"(?:bố|bo|mẹ|me|ba|má|ma|ông|ong|bà|ba|anh|chị|chi|cô|co|chú|chu|bác|bac|dì|di|cậu|cau|mợ|mo|"
+    r"sếp|sep|người yêu|nguoi yeu|ny|gia đình|gia dinh|bạn|ban|cty|công ty|cong ty|khách|khach)"
+    r"(?:\s+[a-zà-ỹ0-9_]+){0,2}\s+(?:(?:ck|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien)\s+)?cho"
+    r"(?:\s+(?:tiền|tien|mình|minh|tôi|toi|con|em|cháu|chau))?(?:\s|$)",
+    re.I,
+)
+
+_DEBT_FILLER_PREFIX_TOKENS = {
+    "ck", "chuyển", "chuyen", "khoản", "khoan", "tiền", "tien", "giao", "dịch", "dich",
+    "hôm", "hom", "nay", "qua", "kia", "ngày", "ngay", "mới", "moi", "vừa", "vua",
+    "đi", "di", "tôi", "mình", "đã", "da", "cần", "can", "muốn", "muon",
+}
+
+# Lending out / loan repayment (outgoing Transfer -) vs Borrowing in (incoming Transfer +)
+LENDING_OUT_PATTERN = re.compile(
+    r"\b(?:cho\s+(?:[a-zà-ỹ0-9_]+\s+){0,2}(?:vay|mượn|muon)|"
+    r"trả\s+(?:nợ|lãi|tiền)\s+vay|tra\s+(?:no|lai|tien)\s+vay|"
+    r"đóng\s+(?:tiền\s+)?(?:vay|lãi)|dong\s+(?:tien\s+)?(?:vay|lai)|lãi\s+vay|lai\s+vay)\b",
+    re.I,
+)
+BORROWING_IN_PATTERN = re.compile(
+    r"\b(?:đi\s+)?(?:vay|mượn|muon)\b",
+    re.I,
+)
+INTERNAL_TRANSFER_IN_PATTERN = re.compile(
+    r"\b(?:rút\s+ví|rut\s+vi|rút\s+tiết\s+kiệm|rut\s+tiet\s+kiem|rút\s+tiền\s+từ\s+ví|rut\s+tien\s+tu\s+vi)\b",
+    re.I,
+)
+INTERNAL_TRANSFER_OUT_PATTERN = re.compile(
+    r"\b(?:tạm ứng|tam ung|tiết kiệm|tiet kiem|gửi tiết kiệm|gui tiet kiem|nạp ví|nap vi|chuyển khoản nội bộ|chuyen khoan noi bo)\b",
+    re.I,
+)
+INCOMING_TRANSFER_FROM_PATTERN = re.compile(
+    r"\b(?:ck|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|transfer)\s+(?:từ|tu|của|cua)\s+\S+",
+    re.I,
+)
+
+# Outgoing transfer / debt-payment patterns
 TRANSFER_INTENT_PATTERN = re.compile(
-    r"\b(trả nợ|tra no|cho vay|tạm ứng|tam ung|tiết kiệm|tiet kiem|nạp ví|nap vi|rút ví|rut vi|chuyển khoản nội bộ|chuyen khoan noi bo)\b",
+    r"\b(cho vay|cho mượn|cho muon|tạm ứng|tam ung|tiết kiệm|tiet kiem|nạp ví|nap vi|rút ví|rut vi|chuyển khoản nội bộ|chuyen khoan noi bo)\b",
+    re.I,
+)
+OUTGOING_TRANSFER_DIRECTION_PATTERN = re.compile(
+    r"\b(?:ck|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|chuyển|chuyen|gửi|gui)\s+(?:đến|den|cho|tới|toi|sang|vào|vao)\s+\S+",
     re.I,
 )
 
@@ -53,10 +118,12 @@ TRANSFER_INTENT_PATTERN = re.compile(
 # Fallback keywords for out-of-vocabulary terms (Transfer placed after consumption categories)
 FALLBACK_KEYWORDS = {
     "Income": [
-        "salary", "deposit credit", "payroll", "incoming transfer", "bonus",
+        "salary", "deposit credit", "payroll", "incoming transfer", "bonus", "refund",
         "lương", "luong", "thu nhập", "thu nhap", "tiền thưởng", "tien thuong",
         "nhận tiền", "nhan tien", "tra luong", "nhận chuyển khoản", "nhan chuyen khoan",
-        "hoàn tiền", "hoan tien", "lì xì", "li xi"
+        "nhận ck", "nhan ck", "hoàn tiền", "hoan tien", "lì xì", "li xi",
+        "được cho", "duoc cho", "dc cho", "được tặng", "duoc tang",
+        "được trả nợ", "duoc tra no", "thu nợ", "thu no", "nhận trả nợ", "nhan tra no"
     ],
     "Subscriptions": [
         "subscription", "netflix", "spotify", "openai", "chatgpt", "anthropic",
@@ -111,6 +178,162 @@ FALLBACK_KEYWORDS = {
         "trả nợ", "tra no", "cho vay"
     ],
 }
+
+
+def _strip_amount_and_date_noise(text: str) -> str:
+    """Remove date/amount/punctuation tokens so cashflow-direction checks inspect core semantics."""
+    s = remove_vietnamese_accents(str(text or "").strip().lower()).replace("đ", "d")
+    s = re.sub(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|\b\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?\b", " ", s)
+    s = re.sub(r"(?:^|\s)[+-]?\s*\d+(?:[.,]\d+)?\s*(?:k|nghin|ngan|lit|loet|cu|trieu|tr|chai|m|vnd|d)?\b", " ", s)
+    s = re.sub(r"[^\w\s]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def detect_cashflow_intent(
+    description: str,
+    amount: Optional[float] = None,
+    explicit_sign: Optional[str] = None,
+) -> dict:
+    """Determine whether description has a clear Income, Transfer (+/-), or ambiguous direction.
+
+    Returns dict with:
+        - "intent": "income" | "transfer_in" | "transfer_out" | "ambiguous_direction" | None
+        - "reason": short identifier explaining the match
+    """
+    raw_desc = str(description or "").strip()
+    if not raw_desc:
+        return {"intent": None, "reason": "empty"}
+
+    lower_desc = raw_desc.lower()
+    unacc_desc = remove_vietnamese_accents(lower_desc).replace("đ", "d")
+    core_unacc = _strip_amount_and_date_noise(raw_desc)
+
+    has_consumption_intent = bool(
+        FOOD_INTENT_PATTERN.search(raw_desc)
+        or FOOD_INTENT_PATTERN.search(unacc_desc)
+        or SHOPPING_INTENT_PATTERN.search(raw_desc)
+        or SHOPPING_INTENT_PATTERN.search(unacc_desc)
+        or UTILITIES_INTENT_PATTERN.search(raw_desc)
+        or UTILITIES_INTENT_PATTERN.search(unacc_desc)
+    )
+    if not has_consumption_intent:
+        for cat in ("Subscriptions", "Transport", "Health", "Entertainment"):
+            for kw in FALLBACK_KEYWORDS.get(cat, []):
+                kw_u = remove_vietnamese_accents(kw.strip().lower()).replace("đ", "d")
+                if re.search(rf"(?<!\w){re.escape(kw_u)}(?!\w)", core_unacc):
+                    has_consumption_intent = True
+                    break
+            if has_consumption_intent:
+                break
+
+    if has_consumption_intent:
+        return {"intent": None, "reason": "consumption_intent"}
+
+    # Explicit gift giving (e.g. "lì xì cho cháu", "mừng cưới") unless clearly received
+    if re.search(r"\b(?:nhan|duoc|dc)\s+(?:li xi|qua|tang|bieu)\b", core_unacc):
+        if amount is None or amount >= 0:
+            return {"intent": "income", "reason": "gift_received"}
+
+    if GIFT_GIVING_PATTERN.search(raw_desc) or GIFT_GIVING_PATTERN.search(unacc_desc):
+        return {"intent": None, "reason": "gift_giving"}
+
+    # Internal wallet/savings transfers take precedence over external transfer->Income rule
+    if INTERNAL_TRANSFER_IN_PATTERN.search(raw_desc) or INTERNAL_TRANSFER_IN_PATTERN.search(unacc_desc):
+        if explicit_sign == "-" or (amount is not None and amount < 0):
+            return {"intent": "transfer_out", "reason": "internal_transfer_out"}
+        return {"intent": "transfer_in", "reason": "internal_transfer_in"}
+
+    if INTERNAL_TRANSFER_OUT_PATTERN.search(raw_desc) or INTERNAL_TRANSFER_OUT_PATTERN.search(unacc_desc):
+        if explicit_sign == "+" or (amount is not None and amount > 0):
+            return {"intent": "transfer_in", "reason": "internal_transfer_in"}
+        return {"intent": "transfer_out", "reason": "internal_transfer_out"}
+
+    # Lending out ("cho vay", "cho Nghĩa vay", "trả nợ vay") vs Borrowing in ("vay Nghĩa 500k", "mượn bạn 1tr")
+    if LENDING_OUT_PATTERN.search(raw_desc) or LENDING_OUT_PATTERN.search(unacc_desc):
+        if explicit_sign == "+" or (amount is not None and amount > 0 and explicit_sign == "+"):
+            return {"intent": "transfer_in", "reason": "explicit_plus_lending"}
+        return {"intent": "transfer_out", "reason": "lending_or_loan_repay_out"}
+
+    if BORROWING_IN_PATTERN.search(raw_desc) or BORROWING_IN_PATTERN.search(unacc_desc):
+        if explicit_sign == "-" or (amount is not None and amount < 0):
+            return {"intent": "transfer_out", "reason": "borrowing_negative_override"}
+        return {"intent": "transfer_in", "reason": "borrowing_in"}
+
+    # Check explicit income patterns (salary, refund, "được cho", "thu nợ", "mẹ cho", "CK từ ...", etc.)
+    is_clear_income = bool(
+        INCOME_EXPLICIT_PATTERN.search(raw_desc)
+        or INCOME_EXPLICIT_PATTERN.search(unacc_desc)
+        or GIVER_TO_USER_PATTERN.search(raw_desc)
+        or GIVER_TO_USER_PATTERN.search(unacc_desc)
+        or INCOMING_TRANSFER_FROM_PATTERN.search(raw_desc)
+        or INCOMING_TRANSFER_FROM_PATTERN.search(unacc_desc)
+    )
+
+    # Check "<Subject> trả nợ" (someone repays user) vs "trả nợ <Target>" (user repays someone/bank)
+    debt_match = re.search(r"\b(?:trả\s+nợ|tra\s+no)\b", lower_desc)
+    if debt_match and not is_clear_income:
+        prefix_raw = re.sub(r"[^\w\s]", " ", lower_desc[:debt_match.start()]).strip()
+        suffix_raw = re.sub(r"[^\w\s]", " ", lower_desc[debt_match.end():]).strip()
+        suffix_clean = _strip_amount_and_date_noise(suffix_raw)
+        # Preserve original accented words where possible when checking self-pronouns like "mình" vs "Minh"
+        prefix_words = [re.sub(r"[^\w]", "", w) for w in prefix_raw.split() if re.sub(r"[^\w]", "", w)]
+        prefix_words = [w for w in prefix_words if not re.fullmatch(r"\d+(?:[.,]\d+)?(?:k|tr|m|nghin|ngan|trieu|vnd|d)?", w)]
+        suffix_words = [tok for tok in suffix_clean.split() if tok not in _DEBT_FILLER_PREFIX_TOKENS]
+        prefix_tokens = [tok for tok in prefix_words if tok not in _DEBT_FILLER_PREFIX_TOKENS]
+
+        if prefix_tokens and not re.match(r"^(?:cho|đến|den|tới|toi)\b", suffix_raw):
+            is_clear_income = True
+        elif suffix_words:
+            return {"intent": "transfer_out", "reason": "debt_repayment_out"}
+        else:
+            if explicit_sign == "+" or (amount is not None and amount > 0 and explicit_sign == "+"):
+                return {"intent": "income", "reason": "explicit_plus_debt"}
+            if explicit_sign == "-" or (amount is not None and amount < 0):
+                return {"intent": "transfer_out", "reason": "explicit_minus_debt"}
+            return {"intent": "ambiguous_direction", "reason": "ambiguous_debt"}
+
+    # Standalone "li xi" without "cho" -> Income (consistent with taxonomy)
+    if re.search(r"\bli\s*xi\b", core_unacc) and not re.search(r"\bli\s*xi\s+cho\b", core_unacc):
+        is_clear_income = True
+
+    if is_clear_income:
+        if amount is not None and amount < 0:
+            return {"intent": "transfer_out", "reason": "negative_amount_override"}
+        return {"intent": "income", "reason": "income_keyword_or_pattern"}
+
+    # Check clear outgoing transfer patterns ("ck cho Nam", "ck đến A", etc.)
+    # Note: If amount is strictly positive (> 0), external transfer entries from statements map to Income (+).
+    if (
+        OUTGOING_TRANSFER_DIRECTION_PATTERN.search(raw_desc)
+        or OUTGOING_TRANSFER_DIRECTION_PATTERN.search(unacc_desc)
+    ):
+        if amount is not None and amount > 0 and explicit_sign != "-":
+            return {"intent": "income", "reason": "positive_external_transfer"}
+        return {"intent": "transfer_out", "reason": "transfer_direction_out"}
+
+    # Outgoing "cho <someone>" (not "cho tiền", not "được cho"): e.g. "cho bạn 200k", "cho em 100k"
+    if re.match(r"^(?:ck\s+|chuyen\s+)?cho\s+(?!tien\b)\S+", core_unacc):
+        return {"intent": "transfer_out", "reason": "give_to_recipient"}
+
+    # External generic CK/transfer with strictly positive amount (e.g. bank statement credit "+500k CK Nguyen Van A")
+    if (amount is not None and amount > 0 and explicit_sign != "-") and re.search(
+        r"\b(?:ck|chuyen\s+khoan|chuyen\s+tien|transfer)\b",
+        core_unacc,
+    ):
+        return {"intent": "income", "reason": "positive_external_transfer"}
+
+    # Truly ambiguous generic phrases when no explicit +/- sign is present:
+    # e.g. "cho", "cho tien", "ck", "chuyen khoan", "chuyen tien"
+    bare_tokens = [tok for tok in core_unacc.split() if tok not in {"tien", "giao", "dich", "hom", "nay", "qua", "kia", "ngay", "moi", "vua"}]
+    bare_phrase = " ".join(bare_tokens)
+    if bare_phrase in {"cho", "ck", "chuyen khoan", "chuyen tien", "tra no"}:
+        if explicit_sign == "+":
+            return {"intent": "income", "reason": "explicit_plus_generic"}
+        if explicit_sign == "-" or (amount is not None and amount < 0):
+            return {"intent": "transfer_out", "reason": "explicit_minus_generic"}
+        return {"intent": "ambiguous_direction", "reason": f"ambiguous_{bare_phrase.replace(' ', '_')}"}
+
+    return {"intent": None, "reason": "neutral"}
 
 
 def get_models(
@@ -193,8 +416,27 @@ def predict_transaction(
     if X_vec_unacc.nnz > X_vec.nnz:
         X_vec = X_vec_unacc
 
-    is_gift_giving = any(kw in lower_desc for kw in ("lì xì cho", "li xi cho", "mừng cưới", "mung cuoi", "tặng quà", "tang qua"))
-    is_income_keyword = (not is_gift_giving) and any(kw in lower_desc for kw in FALLBACK_KEYWORDS["Income"])
+    is_gift_giving = bool(GIFT_GIVING_PATTERN.search(raw_desc) or GIFT_GIVING_PATTERN.search(cleaned_unaccented))
+    cashflow = detect_cashflow_intent(raw_desc, amount=amount_num)
+    is_income_keyword = (cashflow["intent"] == "income") or (
+        (not is_gift_giving)
+        and (amount_num is None or amount_num >= 0)
+        and any(kw in lower_desc for kw in FALLBACK_KEYWORDS["Income"])
+    )
+    if cashflow["intent"] == "income" and (amount_num is None or amount_num >= 0):
+        return {
+            "category": "Income",
+            "confidence": 0.95,
+            "confidence_level": "high",
+            "engine": "income_heuristic",
+        }
+    if cashflow["intent"] in ("transfer_in", "transfer_out"):
+        return {
+            "category": "Transfer",
+            "confidence": 0.90,
+            "confidence_level": "high",
+            "engine": "transfer_intent_heuristic",
+        }
 
     # Check if vocabulary match exists
     if X_vec.nnz == 0:

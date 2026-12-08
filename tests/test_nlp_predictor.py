@@ -274,4 +274,129 @@ class TestFastAPIPredictIntegration:
         assert r_rel.json()["transaction"]["date"] == expected_yesterday
         assert r_rel.json()["transaction"]["description"] == "mua cà phê"
 
+    def test_income_gift_debt_repayment_and_direction_clarification(self, test_client):
+        """Verify gifted money and debt repayment received map to Income(+), while ambiguous phrases ask."""
+        import uuid
+        from src.auth import create_access_token
+
+        uid = f"chat-dir-{uuid.uuid4().hex[:8]}"
+        token = create_access_token({"sub": uid})
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # Clear incoming: gifted money & someone repays debt
+        for msg, exp_amt in [
+            ("được cho tiền 500k", 500000.0),
+            ("mẹ cho 1tr", 1000000.0),
+            ("Minh trả nợ 300k", 300000.0),
+            ("thu nợ 200k", 200000.0),
+            ("+500k trả nợ", 500000.0),
+        ]:
+            resp = test_client.post("/chat/transaction", json={"message": msg}, headers=headers)
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["status"] == "saved", f"{msg} -> {data}"
+            assert data["transaction"]["category"] == "Income"
+            assert data["transaction"]["amount"] == exp_amt
+
+        # Clear outgoing: user pays debt / transfers to someone / consumption via ck
+        for msg, exp_cat, exp_amt in [
+            ("trả nợ bạn 250k", "Transfer", -250000.0),
+            ("ck cho Nam 400k", "Transfer", -400000.0),
+            ("ck ăn xôi 50k", "Food", -50000.0),
+        ]:
+            resp = test_client.post("/chat/transaction", json={"message": msg}, headers=headers)
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["status"] == "saved", f"{msg} -> {data}"
+            assert data["transaction"]["category"] == exp_cat
+            assert data["transaction"]["amount"] == exp_amt
+
+        # Truly ambiguous direction -> clarify_direction
+        for amb_msg in ["trả nợ 500k", "cho 200k", "ck 500k"]:
+            resp = test_client.post("/chat/transaction", json={"message": amb_msg}, headers=headers)
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["status"] == "clarify_direction", f"{amb_msg} -> {data}"
+            assert data["draft"]["inflow_category"] == "Income"
+            assert data["draft"]["outflow_category"] == "Transfer"
+
+    def test_chat_batch_preview_and_comma_safety(self, test_client):
+        """Verify multi-item chat messages return batch_preview while comma inside single item stays single."""
+        import datetime
+        import uuid
+        from src.auth import create_access_token
+
+        uid = f"chat-batch-{uuid.uuid4().hex[:8]}"
+        token = create_access_token({"sub": uid})
+        headers = {"Authorization": f"Bearer {token}"}
+
+        expected_yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        batch_msg = "Hôm qua ăn sáng 30k, mẹ cho 500k, trả nợ 200k"
+        resp = test_client.post("/chat/transaction", json={"message": batch_msg}, headers=headers)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "batch_preview"
+        items = data["items"]
+        assert len(items) == 3
+
+        assert items[0]["date"] == expected_yesterday
+        assert items[0]["category"] == "Food"
+        assert items[0]["amount"] == -30000.0
+        assert items[0]["needs_direction"] is False
+
+        assert items[1]["date"] == expected_yesterday
+        assert items[1]["category"] == "Income"
+        assert items[1]["amount"] == 500000.0
+        assert items[1]["needs_direction"] is False
+
+        assert items[2]["date"] == expected_yesterday
+        assert items[2]["needs_direction"] is True
+
+        # Comma inside a single description without multiple amounts must NOT trigger batch_preview
+        single_resp = test_client.post(
+            "/chat/transaction",
+            json={"message": "Mua hoa, bánh kem 150k"},
+            headers=headers,
+        )
+        assert single_resp.status_code == 200
+        assert single_resp.json()["status"] == "saved"
+        assert single_resp.json()["transaction"]["amount"] == -150000.0
+
+    def test_borrowing_lending_and_positive_external_ck(self, test_client):
+        """Verify borrowing -> Transfer(+), lending -> Transfer(-), and external positive CK -> Income(+)."""
+        import uuid
+        from src.auth import create_access_token
+
+        # Direct predictor checks (statement CSV / amount-aware behavior)
+        assert predict_transaction("CK Nguyen Van A", amount=500000)["category"] == "Income"
+        assert predict_transaction("Chuyen khoan tu Vietcombank", amount=1500000)["category"] == "Income"
+        assert predict_transaction("Chuyen khoan noi bo", amount=2000000)["category"] == "Transfer"
+        assert predict_transaction("Rut vi MoMo", amount=1000000)["category"] == "Transfer"
+        assert predict_transaction("vay Nghĩa 500k", amount=500000)["category"] == "Transfer"
+        assert predict_transaction("CK Nguyen Van A", amount=-500000)["category"] == "Transfer"
+
+        uid = f"chat-borrow-{uuid.uuid4().hex[:8]}"
+        token = create_access_token({"sub": uid})
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # Chat fast-add cases
+        cases = [
+            ("vay Nghĩa 500k", "Transfer", 500000.0),
+            ("mượn bạn 1tr", "Transfer", 1000000.0),
+            ("rút ví MoMo 2tr", "Transfer", 2000000.0),
+            ("cho Nghĩa vay 500k", "Transfer", -500000.0),
+            ("trả nợ vay 300k", "Transfer", -300000.0),
+            ("+500k ck", "Income", 500000.0),
+            ("CK từ Nguyễn Văn A 400k", "Income", 400000.0),
+        ]
+        for msg, exp_cat, exp_amt in cases:
+            resp = test_client.post("/chat/transaction", json={"message": msg}, headers=headers)
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["status"] == "saved", f"{msg} -> {data}"
+            assert data["transaction"]["category"] == exp_cat, f"{msg} -> {data}"
+            assert data["transaction"]["amount"] == exp_amt, f"{msg} -> {data}"
+
+
+
 

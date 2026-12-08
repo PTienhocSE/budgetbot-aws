@@ -6,6 +6,21 @@ import { useAuth } from '../context/AuthContext';
 import { formatCurrency } from '../utils/format';
 import { useLanguage } from '../context/LanguageContext';
 
+const STANDARD_CATEGORIES = [
+  'Food',
+  'Transport',
+  'Shopping',
+  'Utilities',
+  'Entertainment',
+  'Health',
+  'Subscriptions',
+  'Income',
+  'Transfer',
+  'Other',
+];
+
+const TWO_WAY_CATEGORIES = ['Transfer', 'Other'];
+
 const getCategoryIcon = (category) => {
   switch (category?.toLowerCase()) {
     case 'food': return 'fa-utensils';
@@ -164,6 +179,21 @@ function Chat() {
             transaction: res.data.transaction,
             previous: res.data.previous || null
           }]);
+        } else if (st === 'clarify_direction') {
+          setTxnHistory(prev => [...prev, {
+            sender: 'bot',
+            text: res.data.detail || '',
+            status: 'clarify_direction',
+            draft: res.data.draft || null
+          }]);
+        } else if (st === 'batch_preview') {
+          setTxnHistory(prev => [...prev, {
+            sender: 'bot',
+            text: res.data.message || '',
+            status: 'batch_preview',
+            items: res.data.items || [],
+            saving: false
+          }]);
         } else if (st === 'ambiguous') {
           setTxnHistory(prev => [...prev, {
             sender: 'bot',
@@ -210,6 +240,132 @@ function Chat() {
       }
     } catch (err) {
       setTxnHistory(prev => [...prev, { sender: 'bot', text: t('chat.error_connect'), status: 'error' }]);
+    }
+  };
+
+  const handleResolveDirection = async (msgIndex, draft, direction) => {
+    if (direction === 'cancel' || !draft) {
+      setTxnHistory(prev => prev.map((m, idx) =>
+        idx === msgIndex ? { sender: 'bot', text: t('chat.batch_cancelled') } : m
+      ));
+      return;
+    }
+    try {
+      const isIncome = direction === 'in';
+      const payload = {
+        date: draft.date,
+        description: draft.description,
+        amount: isIncome ? Math.abs(Number(draft.amount)) : -Math.abs(Number(draft.amount)),
+        category: isIncome ? (draft.inflow_category || 'Income') : (draft.outflow_category || 'Transfer'),
+        confidence: 'high',
+        engine: 'user_confirmed',
+      };
+      const res = await apiClient.post('/transactions', payload);
+      setTxnHistory(prev => prev.map((m, idx) =>
+        idx === msgIndex
+          ? { sender: 'bot', status: 'saved', transaction: res.data.transaction || payload, text: '' }
+          : m
+      ));
+    } catch (err) {
+      const detail = err.response?.data?.detail || err.message;
+      setTxnHistory(prev => [...prev, { sender: 'bot', text: detail ? `${t('chat.error_connect')} (${detail})` : t('chat.error_connect'), status: 'error' }]);
+    }
+  };
+
+  const handleBatchItemCategoryChange = (msgIndex, itemIdx, newCat) => {
+    setTxnHistory(prev => prev.map((m, idx) => {
+      if (idx !== msgIndex || !Array.isArray(m.items)) return m;
+      const nextItems = m.items.map((item, j) => {
+        if (j !== itemIdx) return item;
+        const absAmt = Math.abs(Number(item.amount) || 0);
+        let nextAmount = item.amount;
+        if (newCat === 'Income') {
+          nextAmount = absAmt;
+        } else if (!TWO_WAY_CATEGORIES.includes(newCat)) {
+          nextAmount = -absAmt;
+        }
+        return {
+          ...item,
+          category: newCat,
+          amount: nextAmount,
+          needs_direction: false,
+        };
+      });
+      return { ...m, items: nextItems };
+    }));
+  };
+
+  const handleBatchItemDirectionToggle = (msgIndex, itemIdx) => {
+    setTxnHistory(prev => prev.map((m, idx) => {
+      if (idx !== msgIndex || !Array.isArray(m.items)) return m;
+      const nextItems = m.items.map((item, j) => {
+        if (j !== itemIdx) return item;
+        const absAmt = Math.abs(Number(item.amount) || 0);
+        const currentlyIn = Number(item.amount) >= 0;
+        const nextIn = !currentlyIn;
+        let nextCat = item.category;
+        if (nextIn && !TWO_WAY_CATEGORIES.includes(nextCat) && nextCat !== 'Income') {
+          nextCat = 'Income';
+        } else if (!nextIn && nextCat === 'Income') {
+          nextCat = 'Transfer';
+        }
+        return {
+          ...item,
+          category: nextCat,
+          amount: nextIn ? absAmt : -absAmt,
+          needs_direction: false,
+        };
+      });
+      return { ...m, items: nextItems };
+    }));
+  };
+
+  const handleBatchRemoveItem = (msgIndex, itemIdx) => {
+    setTxnHistory(prev => prev.map((m, idx) => {
+      if (idx !== msgIndex || !Array.isArray(m.items)) return m;
+      const nextItems = m.items.filter((_, j) => j !== itemIdx);
+      if (nextItems.length === 0) {
+        return { sender: 'bot', text: t('chat.batch_cancelled') };
+      }
+      return { ...m, items: nextItems };
+    }));
+  };
+
+  const handleBatchCancel = (msgIndex) => {
+    setTxnHistory(prev => prev.map((m, idx) =>
+      idx === msgIndex ? { sender: 'bot', text: t('chat.batch_cancelled') } : m
+    ));
+  };
+
+  const handleBatchSaveAll = async (msgIndex) => {
+    const targetMsg = txnHistory[msgIndex];
+    if (!targetMsg || !Array.isArray(targetMsg.items) || targetMsg.items.length === 0 || targetMsg.saving) return;
+
+    setTxnHistory(prev => prev.map((m, idx) => (idx === msgIndex ? { ...m, saving: true } : m)));
+    try {
+      const payload = {
+        transactions: targetMsg.items.map((it) => ({
+          date: it.date,
+          description: it.description,
+          amount: Number(it.amount),
+          category: it.category,
+          confidence: it.needs_direction || it.category !== it.original_category ? 'high' : (it.confidence || 'high'),
+          engine: it.category !== it.original_category || it.needs_direction ? 'user_confirmed' : (it.engine || 'nlp_ml'),
+          original_category: it.original_category || it.category,
+          original_confidence: it.original_confidence || it.confidence || 'high',
+        })),
+      };
+      const res = await apiClient.post('/transactions/batch', payload);
+      const savedList = res.data.transactions || payload.transactions;
+      setTxnHistory(prev => prev.map((m, idx) =>
+        idx === msgIndex
+          ? { sender: 'bot', status: 'batch_saved', transactions: savedList, text: '' }
+          : m
+      ));
+    } catch (err) {
+      setTxnHistory(prev => prev.map((m, idx) => (idx === msgIndex ? { ...m, saving: false } : m)));
+      const detail = err.response?.data?.detail || err.message;
+      setTxnHistory(prev => [...prev, { sender: 'bot', text: detail ? `${t('chat.error_connect')} (${detail})` : t('chat.error_connect'), status: 'error' }]);
     }
   };
 
@@ -393,7 +549,7 @@ function Chat() {
                     <i className="fa-solid fa-circle-exclamation"></i>
                     <span>{msg.text}</span>
                   </div>
-                ) : !( ['saved', 'updated', 'deleted', 'ambiguous'].includes(msg.status) ) && (
+                ) : !( ['saved', 'updated', 'deleted', 'ambiguous', 'clarify_direction', 'batch_preview', 'batch_saved'].includes(msg.status) ) && (
                   <>
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
@@ -625,6 +781,269 @@ function Chat() {
                   );
                 })()}
 
+                {msg.status === 'clarify_direction' && msg.draft && (
+                  <div style={{
+                    background: 'rgba(255, 255, 255, 0.96)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    borderRadius: '14px',
+                    padding: '0.95rem 1.05rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.65rem',
+                    minWidth: '300px'
+                  }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#b45309', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <i className="fa-solid fa-circle-question"></i>
+                      <span>{msg.text}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', padding: '0.45rem 0.65rem', borderRadius: '10px', background: 'rgba(248, 250, 252, 0.9)', border: '1px solid rgba(15, 23, 42, 0.06)' }}>
+                      <span><strong>{msg.draft.description}</strong> ({msg.draft.date})</span>
+                      <strong>{formatCurrency(Math.abs(msg.draft.amount))}</strong>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveDirection(i, msg.draft, 'in')}
+                        style={{
+                          flex: 1,
+                          padding: '0.45rem 0.75rem',
+                          borderRadius: '9px',
+                          border: '1px solid rgba(5, 150, 105, 0.25)',
+                          background: 'rgba(16, 185, 129, 0.12)',
+                          color: '#047857',
+                          fontWeight: 700,
+                          fontSize: '0.82rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <i className="fa-solid fa-arrow-down-left" style={{ marginRight: '5px' }}></i>
+                        {t('chat.clarify_inflow')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveDirection(i, msg.draft, 'out')}
+                        style={{
+                          flex: 1,
+                          padding: '0.45rem 0.75rem',
+                          borderRadius: '9px',
+                          border: '1px solid rgba(220, 38, 38, 0.22)',
+                          background: 'rgba(239, 68, 68, 0.1)',
+                          color: '#dc2626',
+                          fontWeight: 700,
+                          fontSize: '0.82rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <i className="fa-solid fa-arrow-up-right-from-square" style={{ marginRight: '5px' }}></i>
+                        {t('chat.clarify_outflow')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveDirection(i, msg.draft, 'cancel')}
+                        style={{
+                          padding: '0.45rem 0.7rem',
+                          borderRadius: '9px',
+                          border: '1px solid rgba(15, 23, 42, 0.12)',
+                          background: 'white',
+                          color: 'var(--text-muted)',
+                          fontWeight: 600,
+                          fontSize: '0.8rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {t('chat.clarify_cancel')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {msg.status === 'batch_preview' && Array.isArray(msg.items) && (() => {
+                  const totalIn = msg.items.reduce((acc, it) => (Number(it.amount) >= 0 ? acc + Math.abs(Number(it.amount) || 0) : acc), 0);
+                  const totalOut = msg.items.reduce((acc, it) => (Number(it.amount) < 0 ? acc + Math.abs(Number(it.amount) || 0) : acc), 0);
+                  return (
+                    <div style={{
+                      background: 'rgba(255, 255, 255, 0.97)',
+                      border: '1px solid rgba(37, 99, 235, 0.22)',
+                      borderRadius: '14px',
+                      padding: '0.95rem 1.05rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.65rem',
+                      minWidth: 'min(520px, 100%)'
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--primary-dark)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <i className="fa-solid fa-layer-group"></i>
+                          {t('chat.batch_title', { count: msg.items.length })}
+                        </span>
+                        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                          {totalIn > 0 && <span style={{ color: 'var(--success)', fontWeight: 700, marginRight: '8px' }}>+{formatCurrency(totalIn)}</span>}
+                          {totalOut > 0 && <span style={{ color: 'var(--error)', fontWeight: 700 }}>-{formatCurrency(totalOut)}</span>}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                        {msg.items.map((item, itemIdx) => {
+                          const isIn = Number(item.amount) >= 0;
+                          return (
+                            <div
+                              key={itemIdx}
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'minmax(120px, 1.3fr) auto auto auto auto',
+                                alignItems: 'center',
+                                gap: '0.45rem',
+                                padding: '0.45rem 0.6rem',
+                                borderRadius: '10px',
+                                background: item.needs_direction ? 'rgba(245, 158, 11, 0.08)' : 'rgba(248, 250, 252, 0.95)',
+                                border: item.needs_direction ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid rgba(15, 23, 42, 0.07)',
+                                fontSize: '0.82rem'
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 700, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {item.description}
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                  <span>{item.date}</span>
+                                  {item.needs_direction && (
+                                    <span style={{ color: '#b45309', fontWeight: 700 }}>• {t('chat.batch_needs_dir')}</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <select
+                                value={item.category}
+                                onChange={(e) => handleBatchItemCategoryChange(i, itemIdx, e.target.value)}
+                                disabled={msg.saving}
+                                style={{
+                                  padding: '0.28rem 0.45rem',
+                                  borderRadius: '8px',
+                                  border: '1px solid rgba(15, 23, 42, 0.14)',
+                                  background: 'white',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 600,
+                                  color: 'var(--text-main)'
+                                }}
+                              >
+                                {STANDARD_CATEGORIES.map((cat) => (
+                                  <option key={cat} value={cat}>{getCategoryName(cat)}</option>
+                                ))}
+                              </select>
+
+                              <button
+                                type="button"
+                                onClick={() => handleBatchItemDirectionToggle(i, itemIdx)}
+                                disabled={msg.saving}
+                                title={t('chat.batch_needs_dir')}
+                                style={{
+                                  padding: '0.26rem 0.5rem',
+                                  borderRadius: '8px',
+                                  border: `1px solid ${isIn ? 'rgba(5, 150, 105, 0.3)' : 'rgba(220, 38, 38, 0.25)'}`,
+                                  background: isIn ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.1)',
+                                  color: isIn ? '#047857' : '#dc2626',
+                                  fontWeight: 700,
+                                  fontSize: '0.74rem',
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                {isIn ? t('chat.batch_inflow_short') : t('chat.batch_outflow_short')}
+                              </button>
+
+                              <strong style={{ color: isIn ? 'var(--success)' : 'var(--error)', whiteSpace: 'nowrap', textAlign: 'right' }}>
+                                {isIn ? '+' : '-'}{formatCurrency(Math.abs(Number(item.amount) || 0))}
+                              </strong>
+
+                              <button
+                                type="button"
+                                onClick={() => handleBatchRemoveItem(i, itemIdx)}
+                                disabled={msg.saving}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: 'var(--text-muted)',
+                                  cursor: 'pointer',
+                                  padding: '0.2rem 0.35rem',
+                                  fontSize: '0.82rem'
+                                }}
+                              >
+                                <i className="fa-solid fa-xmark"></i>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.15rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleBatchCancel(i)}
+                          disabled={msg.saving}
+                          style={{
+                            padding: '0.42rem 0.85rem',
+                            borderRadius: '9px',
+                            border: '1px solid rgba(15, 23, 42, 0.14)',
+                            background: 'white',
+                            color: 'var(--text-muted)',
+                            fontWeight: 600,
+                            fontSize: '0.82rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {t('chat.clarify_cancel')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleBatchSaveAll(i)}
+                          disabled={msg.saving}
+                          className="btn-primary"
+                          style={{ padding: '0.42rem 1rem', fontSize: '0.82rem', marginTop: 0 }}
+                        >
+                          <i className="fa-solid fa-check" style={{ marginRight: '5px' }}></i>
+                          {t('chat.batch_save_all', { count: msg.items.length })}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {msg.status === 'batch_saved' && Array.isArray(msg.transactions) && (
+                  <div style={{
+                    background: 'rgba(255, 255, 255, 0.96)',
+                    border: '1px solid rgba(16, 185, 129, 0.28)',
+                    borderRadius: '14px',
+                    padding: '0.9rem 1.05rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.5rem',
+                    minWidth: 'min(440px, 100%)'
+                  }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#059669', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <i className="fa-solid fa-circle-check"></i>
+                      <span>{t('chat.batch_saved_title', { count: msg.transactions.length })}</span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.32rem' }}>
+                      {msg.transactions.map((tx, txIdx) => {
+                        const isIn = Number(tx.amount) >= 0;
+                        return (
+                          <div key={tx.id || txIdx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', fontSize: '0.83rem', padding: '0.35rem 0.55rem', borderRadius: '8px', background: 'rgba(248, 250, 252, 0.9)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+                              <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description}</span>
+                              <span style={{ background: 'var(--primary-light)', color: 'var(--primary-dark)', padding: '1px 7px', borderRadius: '10px', fontSize: '0.72rem', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                {getCategoryName(tx.category)}
+                              </span>
+                            </div>
+                            <strong style={{ color: isIn ? 'var(--success)' : 'var(--error)', whiteSpace: 'nowrap' }}>
+                              {isIn ? '+' : '-'}{formatCurrency(Math.abs(Number(tx.amount) || 0))}
+                            </strong>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {msg.status === 'ambiguous' && msg.candidates && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: '320px' }}>
                     <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--warn)' }}>
@@ -713,14 +1132,30 @@ function Chat() {
         </div>
       )}
       
-      <div className="chat-input" style={{display: 'flex', gap: '0.5rem'}}>
-        <input 
-            type="text" 
+      <div className="chat-input" style={{display: 'flex', gap: '0.5rem', alignItems: 'flex-end'}}>
+        <textarea
+          rows={activeTab === 'transaction' && currentInputValue.includes('\n') ? Math.min(5, currentInputValue.split('\n').length) : 1}
           value={currentInputValue}
           onChange={(e) => setCurrentInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
-          placeholder={placeholderText} 
-          style={{flex: 1}}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              sendMessage();
+            }
+          }}
+          placeholder={placeholderText}
+          style={{
+            flex: 1,
+            resize: 'vertical',
+            minHeight: '42px',
+            maxHeight: '140px',
+            padding: '0.62rem 0.85rem',
+            borderRadius: '10px',
+            border: '1px solid rgba(15, 23, 42, 0.14)',
+            fontFamily: 'inherit',
+            fontSize: '0.92rem',
+            lineHeight: 1.45
+          }}
           disabled={currentLoading}
         />
         <button className="btn-primary" onClick={() => sendMessage()} disabled={currentLoading}>

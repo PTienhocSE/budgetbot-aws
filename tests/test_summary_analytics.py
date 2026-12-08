@@ -252,3 +252,21 @@ def test_summary_monthly_trends_comparison():
     assert m_may["income"] == 30000000.0
     assert m_may["expense"] == 2000000.0
     assert m_may["net"] == 28000000.0
+
+
+def test_summary_two_way_transfer_inflow_and_outflow():
+    """Verify Transfer(+) adds to total_income (never total_expense) and Transfer(-) adds to total_expense."""
+    username = f"user_xfer_{uuid.uuid4().hex[:8]}"
+    headers, _ = _get_auth_headers(username=username)
+
+    client.post("/transactions", headers=headers, json={"date": "2026-07-01", "description": "Nhan tien chuyen khoan", "amount": 500000.0, "category": "Transfer"})
+    client.post("/transactions", headers=headers, json={"date": "2026-07-02", "description": "Tra no ban", "amount": -200000.0, "category": "Transfer"})
+    client.post("/transactions", headers=headers, json={"date": "2026-07-03", "description": "Me cho tien", "amount": 1000000.0, "category": "Income"})
+
+    res = client.get("/summary?month=2026-07", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total_income"] == 1500000.0
+    assert data["total_expense"] == 200000.0
+    assert data["net_savings"] == 1300000.0
+

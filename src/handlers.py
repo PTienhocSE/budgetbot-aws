@@ -246,29 +246,45 @@ def handle_summary(user_id: str, month: Optional[str], userstore) -> dict:
 
     # Initialize aggregations for all 10 standard categories
     agg = {cat: {"total": 0.0, "count": 0} for cat in STANDARD_CATEGORIES}
+    expense_agg = {cat: 0.0 for cat in STANDARD_CATEGORIES}
 
     for cat_raw, v in raw_summary.items():
         canonical = CATEGORY_CANONICAL.get(str(cat_raw).strip().lower(), "Other")
         agg[canonical]["total"] += float(v.get("total", 0.0))
         agg[canonical]["count"] += int(v.get("count", 0))
 
-    # Calculate Total Income:
-    total_income = 0.0
-    for cat, data in agg.items():
-        if cat == "Income":
-            total_income += abs(data["total"])
-        elif data["total"] > 0:
-            total_income += data["total"]
+    period_txns = []
+    if hasattr(userstore, "list_transactions"):
+        try:
+            period_txns = userstore.list_transactions(user_id=user_id, month=month) or []
+        except Exception:
+            period_txns = []
 
-    # Calculate Total Expense:
+    total_income = 0.0
     total_expense = 0.0
-    for cat, data in agg.items():
-        if cat == "Income":
-            continue
-        if data["total"] < 0:
-            total_expense += abs(data["total"])
-        elif data["total"] > 0:
-            total_expense += data["total"]
+
+    if period_txns:
+        # Aggregate per transaction so two-way categories (Transfer/Other) with both '+' and '-'
+        # contribute '+' to total_income and '-' to total_expense without cancelling out.
+        for t in period_txns:
+            canonical = CATEGORY_CANONICAL.get(str(t.get("category", "")).strip().lower(), "Other")
+            amt = float(t.get("amount", 0.0))
+            if canonical == "Income" or amt > 0:
+                total_income += abs(amt)
+            elif amt < 0:
+                abs_amt = abs(amt)
+                total_expense += abs_amt
+                expense_agg[canonical] += abs_amt
+    else:
+        for cat, data in agg.items():
+            if cat == "Income":
+                total_income += abs(data["total"])
+            elif data["total"] > 0:
+                total_income += data["total"]
+            elif data["total"] < 0:
+                abs_amt = abs(data["total"])
+                total_expense += abs_amt
+                expense_agg[cat] = abs_amt
 
     total_income = round(total_income, 2)
     total_expense = round(total_expense, 2)
@@ -289,7 +305,7 @@ def handle_summary(user_id: str, month: Optional[str], userstore) -> dict:
             cat_amount = total_income
             cat_percentage = 0.0
         else:
-            cat_amount = abs(agg[cat]["total"])
+            cat_amount = round(expense_agg[cat], 2)
             cat_percentage = round((cat_amount / total_expense) * 100, 2) if total_expense > 0 else 0.0
 
         spending_allocation.append({
@@ -469,18 +485,23 @@ def _norm_vi_text(text: str) -> str:
     return "".join(c for c in nfd if unicodedata.category(c) != "Mn")
 
 
-def _extract_txn_parts(message: str, default_today: bool = True) -> dict:
-    """Extract optional date (YYYY-MM-DD), amount (float), and cleaned description."""
+def _extract_txn_parts(
+    message: str,
+    default_today: bool = True,
+    fallback_date: Optional[str] = None,
+) -> dict:
+    """Extract optional date (YYYY-MM-DD), amount (float), explicit_sign, and cleaned description."""
     import re
     import datetime
     from dateutil import parser as date_parser
 
     msg = message.strip()
     if not msg:
-        return {"date": None, "description": "", "amount": None}
+        return {"date": None, "explicit_date": None, "description": "", "amount": None, "explicit_sign": None}
 
     today = datetime.date.today()
-    date_iso = today.isoformat() if default_today else None
+    explicit_date: Optional[str] = None
+    date_iso = fallback_date or (today.isoformat() if default_today else None)
 
     # 1. Date extraction (explicit date in message overrides default_date)
     rel_days_match = re.search(
@@ -494,21 +515,21 @@ def _extract_txn_parts(message: str, default_today: bool = True) -> dict:
         re.I,
     )
     if re.search(r"\b(hôm kia|hom kia|day before yesterday)\b", msg, re.I):
-        date_iso = (today - datetime.timedelta(days=2)).isoformat()
+        explicit_date = (today - datetime.timedelta(days=2)).isoformat()
         msg = re.sub(r"\b(hôm kia|hom kia|day before yesterday)\b", " ", msg, flags=re.I)
     elif re.search(r"\b(hôm qua|hom qua|yesterday)\b", msg, re.I):
-        date_iso = (today - datetime.timedelta(days=1)).isoformat()
+        explicit_date = (today - datetime.timedelta(days=1)).isoformat()
         msg = re.sub(r"\b(hôm qua|hom qua|yesterday)\b", " ", msg, flags=re.I)
     elif re.search(r"\b(hôm nay|hom nay|today)\b", msg, re.I):
-        date_iso = today.isoformat()
+        explicit_date = today.isoformat()
         msg = re.sub(r"\b(hôm nay|hom nay|today)\b", " ", msg, flags=re.I)
     elif re.search(r"\b(tuần trước|tuan truoc|last week)\b", msg, re.I):
-        date_iso = (today - datetime.timedelta(days=7)).isoformat()
+        explicit_date = (today - datetime.timedelta(days=7)).isoformat()
         msg = re.sub(r"\b(tuần trước|tuan truoc|last week)\b", " ", msg, flags=re.I)
     elif rel_days_match:
         try:
             days_ago = int(rel_days_match.group(1))
-            date_iso = (today - datetime.timedelta(days=days_ago)).isoformat()
+            explicit_date = (today - datetime.timedelta(days=days_ago)).isoformat()
             msg = msg[:rel_days_match.start()] + " " + msg[rel_days_match.end():]
         except ValueError:
             pass
@@ -517,7 +538,7 @@ def _extract_txn_parts(message: str, default_today: bool = True) -> dict:
             day_v = int(vn_word_date_match.group(1))
             month_v = int(vn_word_date_match.group(2))
             year_v = int(vn_word_date_match.group(3)) if vn_word_date_match.group(3) else today.year
-            date_iso = datetime.date(year_v, month_v, day_v).isoformat()
+            explicit_date = datetime.date(year_v, month_v, day_v).isoformat()
             msg = msg[:vn_word_date_match.start()] + " " + msg[vn_word_date_match.end():]
         except ValueError:
             pass
@@ -531,10 +552,13 @@ def _extract_txn_parts(message: str, default_today: bool = True) -> dict:
             try:
                 d_str = date_match.group(1)
                 parsed_d = date_parser.parse(d_str, dayfirst=True, default=datetime.datetime(today.year, today.month, today.day))
-                date_iso = parsed_d.date().isoformat()
+                explicit_date = parsed_d.date().isoformat()
                 msg = msg[:date_match.start()] + " " + msg[date_match.end():]
             except Exception:
                 pass
+
+    if explicit_date:
+        date_iso = explicit_date
 
     # 2. Amount extraction with Vietnamese slang & currency multipliers
     unit_multipliers = {
@@ -546,14 +570,16 @@ def _extract_txn_parts(message: str, default_today: bool = True) -> dict:
 
     amount = None
     amount_span = None
+    explicit_sign: Optional[str] = None
 
     pattern_unit = re.search(
-        r"(?i)(?:\$|usd)?\s*(\d+(?:[.,]\d+)?)\s*(k|nghìn|nghin|ngàn|ngan|lít|lit|loét|loet|củ|cu|triệu|trieu|tr|chai)\b",
+        r"(?i)(?<![\w/.-])([+-](?=(?:\$|usd)?\d))?(?:\$|usd)?\s*(\d+(?:[.,]\d+)?)\s*(k|nghìn|nghin|ngàn|ngan|lít|lit|loét|loet|củ|cu|triệu|trieu|tr|chai)\b",
         msg,
     )
     if pattern_unit:
-        raw_num = pattern_unit.group(1).replace(",", ".")
-        unit_str = pattern_unit.group(2).lower()
+        explicit_sign = pattern_unit.group(1)
+        raw_num = pattern_unit.group(2).replace(",", ".")
+        unit_str = pattern_unit.group(3).lower()
         try:
             val = float(raw_num)
             mult = unit_multipliers.get(unit_str, 1)
@@ -563,11 +589,12 @@ def _extract_txn_parts(message: str, default_today: bool = True) -> dict:
             pass
     else:
         pattern_plain = re.search(
-            r"(?i)(?:\$|usd)?\s*(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:đ|vnd|đồng)?\b",
+            r"(?i)(?<![\w/.-])([+-](?=(?:\$|usd)?\d))?(?:\$|usd)?\s*(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:đ|vnd|đồng)?\b",
             msg,
         )
         if pattern_plain:
-            raw_s = pattern_plain.group(1).replace(".", "").replace(",", "")
+            explicit_sign = pattern_plain.group(1)
+            raw_s = pattern_plain.group(2).replace(".", "").replace(",", "")
             try:
                 amount = float(raw_s)
                 amount_span = pattern_plain.span()
@@ -583,17 +610,139 @@ def _extract_txn_parts(message: str, default_today: bool = True) -> dict:
         " ",
         msg,
     )
-    cleaned_desc = re.sub(r"\s+", " ", cleaned_desc).strip(" .,-\"'")
+    cleaned_desc = re.sub(r"\s+", " ", cleaned_desc).strip(" .,-:\"'")
 
-    return {"date": date_iso, "description": cleaned_desc, "amount": amount}
+    return {
+        "date": date_iso,
+        "explicit_date": explicit_date,
+        "description": cleaned_desc,
+        "amount": amount,
+        "explicit_sign": explicit_sign,
+    }
 
 
-def _parse_chat_txn(message: str) -> dict:
+def _parse_chat_txn(message: str, fallback_date: Optional[str] = None) -> dict:
     """Natural‑language parser for Vietnamese & English transaction sentences."""
-    parts = _extract_txn_parts(message, default_today=True)
+    parts = _extract_txn_parts(message, default_today=True, fallback_date=fallback_date)
     if not parts["description"] or parts["amount"] is None:
         return {}
     return parts
+
+
+def _parse_chat_batch_items(raw_msg: str) -> list[dict]:
+    """Split a multi-line / delimited chat message into individual parsed transaction drafts.
+
+    Inherits explicit dates from preceding header lines or items (e.g. 'Hôm qua ăn phở 50k, cà phê 35k').
+    Only splits a chunk on commas if multiple sub-parts carry their own amounts.
+    """
+    import re
+
+    primary_chunks = [c.strip() for c in re.split(r"[\r\n;]+", raw_msg) if c.strip()]
+    expanded_chunks: list[str] = []
+    for chunk in primary_chunks:
+        comma_parts = [p.strip() for p in re.split(r",\s*(?=[^\d\s+-]|[+-]\d)", chunk) if p.strip()]
+        if len(comma_parts) > 1:
+            valid_count = sum(
+                1 for p in comma_parts
+                if (_extract_txn_parts(p, default_today=False)["amount"] is not None)
+            )
+            if valid_count >= 2:
+                expanded_chunks.extend(comma_parts)
+                continue
+        expanded_chunks.append(chunk)
+
+    items: list[dict] = []
+    inherited_date: Optional[str] = None
+    for chunk in expanded_chunks:
+        probe = _extract_txn_parts(chunk, default_today=True, fallback_date=inherited_date)
+        if probe["explicit_date"]:
+            inherited_date = probe["explicit_date"]
+        if probe["amount"] is None:
+            # Pure date header like "Hôm qua:" -> carry inherited_date forward
+            continue
+        if probe["description"]:
+            items.append(probe)
+
+    return items
+
+
+def _classify_chat_draft(
+    parts: dict,
+    user_id: str,
+    ai_engine,
+    userstore,
+) -> dict:
+    """Categorize a parsed chat draft and detect whether cashflow direction needs user clarification."""
+    from src.nlp.predictor import detect_cashflow_intent
+
+    abs_amt = abs(float(parts["amount"]))
+    explicit_sign = parts.get("explicit_sign")
+    signed_hint = abs_amt if explicit_sign == "+" else (-abs_amt if explicit_sign == "-" else None)
+
+    cat_result = categorize_for_user(
+        user_id=user_id,
+        description=parts["description"],
+        amount=signed_hint if signed_hint is not None else abs_amt,
+        date=parts["date"],
+        ai_client=ai_engine,
+        userstore=userstore,
+    )
+    engine = cat_result.get("engine", "unknown")
+    category = cat_result.get("category", "Other")
+    confidence = cat_result.get("confidence_level", cat_result.get("confidence", "high"))
+    confidence_score = cat_result.get("confidence_score")
+
+    needs_direction = False
+    is_transfer_inflow = False
+    if engine != "user_memory":
+        cashflow = detect_cashflow_intent(
+            parts["description"],
+            amount=signed_hint,
+            explicit_sign=explicit_sign,
+        )
+        if cashflow["intent"] == "ambiguous_direction":
+            needs_direction = True
+            category = "Transfer"
+            confidence = "medium"
+            confidence_score = 0.5
+            engine = "direction_clarification"
+        elif cashflow["intent"] == "income" and explicit_sign != "-":
+            category = "Income"
+            confidence = "high"
+            confidence_score = max(float(confidence_score or 0.95), 0.95)
+            engine = "income_heuristic"
+        elif cashflow["intent"] == "transfer_in" and explicit_sign != "-":
+            category = "Transfer"
+            confidence = "high"
+            confidence_score = max(float(confidence_score or 0.90), 0.90)
+            engine = "transfer_intent_heuristic"
+            is_transfer_inflow = True
+        elif cashflow["intent"] == "transfer_out" and explicit_sign != "+":
+            category = "Transfer"
+            confidence = "high"
+            confidence_score = max(float(confidence_score or 0.90), 0.90)
+            engine = "transfer_intent_heuristic"
+
+    cat_lower = category.lower()
+    if cat_lower == "income":
+        final_amount = abs_amt
+    elif cat_lower in ("transfer", "other") and (explicit_sign == "+" or is_transfer_inflow):
+        final_amount = abs_amt
+    else:
+        final_amount = -abs_amt
+
+    draft = {
+        "date": parts["date"],
+        "description": parts["description"],
+        "amount": final_amount,
+        "category": category,
+        "confidence": confidence,
+        "engine": engine,
+        "needs_direction": needs_direction,
+    }
+    if confidence_score is not None:
+        draft["confidence_score"] = confidence_score
+    return draft
 
 
 _CATEGORY_ALIAS_MAP = {
@@ -818,37 +967,50 @@ def handle_chat_transaction(
             "message": f"Đã cập nhật giao dịch thành công."
         }
 
-    # 3. Default ADD intent
-    txn = _parse_chat_txn(raw_msg)
+    # 3. Default ADD intent (supports batch multi-item input & direction clarification)
+    batch_parts = _parse_chat_batch_items(raw_msg)
+    if len(batch_parts) >= 2:
+        preview_items = []
+        for parts in batch_parts:
+            draft = _classify_chat_draft(parts, user_id, ai_engine, userstore)
+            draft["original_category"] = draft["category"]
+            draft["original_confidence"] = draft["confidence"]
+            preview_items.append(draft)
+        return {
+            "status": "batch_preview",
+            "message": f"Đã phân loại {len(preview_items)} giao dịch. Bạn có thể kiểm tra, chỉnh sửa và bấm Lưu tất cả:",
+            "items": preview_items,
+        }
+
+    txn = batch_parts[0] if len(batch_parts) == 1 else _parse_chat_txn(raw_msg)
     if not txn:
         return {
             "status": "error",
-            "detail": "Không thể trích xuất giao dịch. Ví dụ: 'Ăn xôi 50k', 'Sửa giao dịch ăn xôi thành ăn phở 60k', hoặc 'Xóa giao dịch ăn xôi 50k hôm nay'."
+            "detail": "Không thể trích xuất giao dịch. Ví dụ: 'Ăn xôi 50k', 'Mẹ cho 500k', 'Ăn sáng 30k, cà phê 25k', hoặc 'Sửa giao dịch ăn xôi thành ăn phở 60k'."
         }
 
-    cat_result = categorize_for_user(
-        user_id=user_id,
-        description=txn["description"],
-        amount=txn["amount"],
-        date=txn["date"],
-        ai_client=ai_engine,
-        userstore=userstore,
-    )
-    txn["category"] = cat_result.get("category", "uncategorized")
-    txn["confidence"] = cat_result.get("confidence_level", cat_result.get("confidence", "high"))
-    txn["engine"] = cat_result.get("engine", "unknown")
-    if "confidence_score" in cat_result:
-        txn["confidence_score"] = cat_result["confidence_score"]
+    draft = _classify_chat_draft(txn, user_id, ai_engine, userstore)
+    if draft.get("needs_direction"):
+        formatted_amount = f"{abs(draft['amount']):,.0f}".replace(",", ".")
+        return {
+            "status": "clarify_direction",
+            "detail": f"Giao dịch \"{draft['description']}\" ({formatted_amount}đ) chưa rõ là tiền vào (Thu nhập) hay tiền ra (Chuyển khoản / Chi tiêu). Bạn muốn lưu theo chiều nào?",
+            "draft": {
+                "date": draft["date"],
+                "description": draft["description"],
+                "amount": abs(draft["amount"]),
+                "inflow_category": "Income",
+                "outflow_category": "Transfer",
+                "confidence": draft["confidence"],
+                "engine": draft["engine"],
+            },
+        }
 
-    if txn["category"].lower() == "income":
-        txn["amount"] = abs(txn["amount"])
-        sign = "+"
-    else:
-        txn["amount"] = -abs(txn["amount"])
-        sign = "-"
+    draft.pop("needs_direction", None)
+    sign = "+" if draft["amount"] >= 0 else "-"
 
-    created = userstore.add_transaction(user_id, txn)
-    saved_txn = created or txn
+    created = userstore.add_transaction(user_id, draft)
+    saved_txn = created or draft
     if rag_service is not None:
         rag_service.sync_after_create(user_id, saved_txn)
 
